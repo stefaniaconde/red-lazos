@@ -18,6 +18,8 @@ services:
         value: "1"
       - key: ADMIN_EMAIL
         sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
     disk:
       name: datos
       mountPath: /var/data
