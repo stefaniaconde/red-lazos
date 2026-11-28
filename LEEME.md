@@ -27,7 +27,7 @@ ciclosporina, micofenolato, everolimus, sirolimus, corticoides, otro; con la dos
 **Intercurrencias:** tipo, descripción y conducta. Pueden seguir abiertas y se van agregando evoluciones, que quedan firmadas
 con nombre y centro, hasta que se marcan como resueltas.
 
-**Turnos:** el médico provincial solicita un turno (motivo, prioridad Programado/Preferente/Urgente, fecha preferida) y el
+**Turnos:** el médico provincial toca "Solicitar turno" (con un comentario opcional) y el
 equipo Garrahan lo asigna con fecha, hora e indicaciones. El provincial ve la respuesta en la ficha del paciente.
 
 **Seguridad:** contraseñas cifradas (bcrypt); cambio obligatorio de la contraseña temporal en el primer ingreso; bloqueo de
