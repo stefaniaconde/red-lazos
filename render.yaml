@@ -2,7 +2,7 @@ services:
   - type: web
     name: red-lazos
     runtime: node
-    plan: starter
+    plan: free
     region: oregon
     buildCommand: npm ci
     startCommand: npm start
@@ -10,17 +10,15 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22.13.1"
-      - key: DATA_DIR
-        value: /var/data
-      - key: COOKIE_SECURE
-        value: "1"
-      - key: TRUST_PROXY
-        value: "1"
+      - key: DATABASE_URL
+        sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-    disk:
-      name: datos
-      mountPath: /var/data
-      sizeGB: 1
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"

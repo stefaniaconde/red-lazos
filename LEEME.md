@@ -34,31 +34,20 @@ equipo Garrahan lo asigna con fecha, hora e indicaciones. El provincial ve la re
 la cuenta por 15 minutos después de 5 intentos fallidos; la sesión vence a las 8 h sin uso; protección contra CSRF y XSS;
 y registro de auditoría de ingresos, fichas consultadas y cada carga o modificación.
 
-## Cómo instalarla
+## Cómo instalarla (gratis)
 
-Requiere **Node.js 22.13 o superior**.
-
-```bash
-npm install
-ADMIN_EMAIL=coordinacion@ejemplo.org npm start
-```
-
-En el primer arranque la consola muestra la contraseña inicial del administrador. Ingresar en `http://localhost:3000`,
-cambiar la contraseña y crear los usuarios desde **Usuarios**. Al crear cada usuario el sistema genera una contraseña
-temporal: hay que enviársela por un canal seguro.
-
-Los datos se guardan en `data/lazos.db` (SQLite). **Hacer copias de seguridad de esa carpeta.**
-
-### Variables de configuración
+La app corre en **Render** (plan gratuito) y guarda los datos en **Neon** (PostgreSQL gratuito).
+El archivo `render.yaml` ya trae la configuración. Al crear el Blueprint en Render, se completan estas variables:
 
 | Variable | Uso |
 |---|---|
-| `PORT` | Puerto (por defecto 3000) |
-| `DATA_DIR` | Carpeta de la base de datos (por defecto `./data`) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Administrador inicial, solo para el primer arranque |
-| `COOKIE_SECURE=1` | **Obligatoria en producción con HTTPS** |
-| `TRUST_PROXY=1` | Si la app corre detrás de nginx o de un balanceador |
-| `SESSION_SECRET` | Opcional: si no se define, se genera solo y se guarda en `data/` |
+| `DATABASE_URL` | Cadena de conexión de Neon (`postgresql://…`) |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Administrador inicial; solo se usan en el primer arranque |
+| `SESSION_SECRET` | Render la genera sola |
+
+El plan gratuito de Render "se duerme" tras 15 minutos sin uso: la primera visita después tarda alrededor de 1 minuto en abrir.
+
+Para correrla en una computadora: `npm install`, y después `DATABASE_URL=postgresql://... npm start`.
 
 ## Antes de usarla con pacientes reales
 
@@ -66,4 +55,4 @@ Son datos de salud de menores (datos sensibles, Ley 25.326 de Protección de Dat
 - Publicarla **solo con HTTPS** en un servidor institucional (por ejemplo, el del hospital) o en un proveedor aprobado por la
   institución. Consultar con el área de sistemas y el comité de ética o docencia del hospital.
 - Definir quién da de alta y de baja a los usuarios, y desactivar a quien deja la red.
-- Programar copias de seguridad automáticas de `data/`, cifradas.
+- Revisar periódicamente las copias de seguridad de la base (Neon guarda historial de cambios).
