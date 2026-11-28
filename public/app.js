@@ -163,11 +163,10 @@ async function vistaPacientes() {
     <div id="stats" class="stats mt"></div>
     <div class="card fila">
       <input id="q" placeholder="Buscar por apellido, nombre o DNI…" class="flex1">
-      ${ME.esGarrahan ? `<select id="prov"><option value="">Todas las provincias / Paraguay</option>${opciones(CAT.JURISDICCIONES)}</select>` : ''}
     </div>
     <div id="lista"></div>`;
   const cargar = async () => {
-    const qs = new URLSearchParams({ q: $('#q').value, provincia: $('#prov') ? $('#prov').value : '' });
+    const qs = new URLSearchParams({ q: $('#q').value });
     const ps = await api('GET', '/pacientes?' + qs);
     const inter = ps.reduce((s, p) => s + p.intercurrencias_abiertas, 0), turnos = ps.reduce((s, p) => s + p.turnos_pendientes, 0);
     const sin6m = ps.filter(p => !p.ultimo_control || (Date.now() - new Date(p.ultimo_control)) > 182 * 864e5).length;
@@ -178,16 +177,15 @@ async function vistaPacientes() {
     $('#lista').innerHTML = !ps.length ? '<div class="card muted">No hay pacientes cargados.</div>' : `
       <div class="tabla-scroll"><table><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Fecha TH</th><th>Tiempo post-TH</th><th>Seguimiento</th><th>Inmunosupresión</th><th>Último control</th><th>Alertas</th></tr></thead><tbody>
       ${ps.map(p => `<tr class="clic" data-id="${p.id}">
-        <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}</td><td>${esc(p.dni)}</td><td>${edad(p.fecha_nac)}</td>
-        <td>${fmt(p.fecha_th)}</td><td>${edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
+        <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}</td><td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
+        <td>${fmt(p.fecha_th)}</td><td class="nw">${edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
         <td>${isTexto(p.inmunosupresion).map(esc).join('<br>')}</td>
         <td>${p.ultimo_control ? fmt(p.ultimo_control) : '<span class="muted">—</span>'}</td>
-        <td>${p.intercurrencias_abiertas ? badge(p.intercurrencias_abiertas + ' intercurrencia(s)') : ''} ${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</td>
+        <td>${p.intercurrencias_abiertas ? `<span class="badge b-urgente">${p.intercurrencias_abiertas} intercurrencia(s)</span>` : ''} ${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</td>
       </tr>`).join('')}</tbody></table></div>`;
     document.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#/paciente/' + tr.dataset.id);
   };
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(cargar, 250); };
-  if ($('#prov')) $('#prov').onchange = cargar;
   await cargar();
 }
 
@@ -407,10 +405,7 @@ function modalActualizarInter(id, i) {
 // ============================================================ Turnos
 function modalTurno(id) {
   modal(`<h2>Solicitar turno en Garrahan</h2><form id="fm">
-    <div><label>Motivo *</label><textarea name="motivo" required placeholder="Control programado, alteración de laboratorio, biopsia, ecografía Doppler…"></textarea></div>
-    <div class="grid mt"><div><label>Prioridad *</label><select name="prioridad">${opciones(CAT.PRIORIDADES)}</select></div>
-    <div><label>Fecha preferida</label><input type="date" name="fecha_preferida" min="${hoy()}"></div></div>
-    <p class="muted">Para urgencias, además de esta solicitud comuníquese telefónicamente con el equipo de guardia.</p>
+    <div><label>Comentario (opcional)</label><textarea name="motivo" placeholder="Ej: control anual"></textarea></div>
     <div class="acciones mt"><button class="btn" type="submit">Enviar solicitud</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
   $('#fm').onsubmit = async e => {
     e.preventDefault();
@@ -421,11 +416,11 @@ function modalTurno(id) {
 
 function tablaTurnos(turnos, conPaciente) {
   if (!turnos.length) return '<div class="card muted">No hay turnos.</div>';
-  return `<div class="tabla-scroll"><table><thead><tr>${conPaciente ? '<th>Paciente</th><th>Provincia</th>' : ''}<th>Solicitado</th><th>Prioridad</th><th>Motivo</th><th>Preferida</th><th>Estado</th><th>Turno asignado</th><th class="noprint"></th></tr></thead><tbody>
+  return `<div class="tabla-scroll"><table><thead><tr>${conPaciente ? '<th>Paciente</th><th>Provincia</th>' : ''}<th>Solicitado</th><th>Comentario</th><th>Estado</th><th>Turno asignado</th><th class="noprint"></th></tr></thead><tbody>
   ${turnos.map(t => `<tr>
     ${conPaciente ? `<td><a href="#/paciente/${t.patient_id}">${esc(t.apellido)}, ${esc(t.nombre)}</a><br><span class="muted">DNI ${esc(t.dni)}</span></td><td>${esc(t.provincia)}</td>` : ''}
     <td>${fmt(t.creado)}<br><span class="muted">${esc(t.solicitado_por_nombre)} (${esc(t.solicitado_por_centro)})</span></td>
-    <td>${badge(t.prioridad)}</td><td>${esc(t.motivo)}</td><td>${fmt(t.fecha_preferida)}</td><td>${badge(t.estado)}</td>
+    <td>${esc(t.motivo)}</td><td>${badge(t.estado)}</td>
     <td>${t.fecha_asignada ? '<b>' + fmt(t.fecha_asignada.replace('T', ' ')) + '</b>' : ''}${t.respuesta ? `<br><span class="muted">${esc(t.respuesta)}</span>` : ''}${t.gestionado_por_nombre ? `<br><span class="muted">por ${esc(t.gestionado_por_nombre)}</span>` : ''}</td>
     <td class="noprint">${['Solicitado', 'Asignado'].includes(t.estado) ? `<div class="acciones">
       ${ME.esGarrahan ? `<button class="btn chico" data-asignar="${t.id}">${t.estado === 'Asignado' ? 'Reprogramar' : 'Asignar'}</button>` : ''}
@@ -451,7 +446,7 @@ function enlazarTurnos(cont, recargar) {
   });
 }
 async function vistaTurnos() {
-  $('#app').innerHTML = `<div class="fila"><div><h1>Turnos</h1><div class="muted">${ME.esGarrahan ? 'Solicitudes de toda la red. Urgentes primero.' : 'Solicitudes de pacientes de ' + esc(ME.centro)}</div></div>
+  $('#app').innerHTML = `<div class="fila"><div><h1>Turnos</h1><div class="muted">${ME.esGarrahan ? 'Solicitudes de toda la red. Primero las pendientes de asignar.' : 'Solicitudes de pacientes de ' + esc(ME.centro)}</div></div>
     <select id="est" class="noprint"><option value="">Todos los estados</option>${opciones(CAT.ESTADOS_TURNO, 'Solicitado')}</select></div>
     <p class="muted">Para solicitar un turno nuevo, ingrese a la ficha del paciente → “Solicitar turno”.</p><div id="lista" class="mt"></div>`;
   const cargar = async () => {

@@ -371,11 +371,8 @@ app.put('/api/pacientes/:pid/intercurrencias/:id', cargarPaciente, (req, res) =>
 // ---------------------------------------------------------------- Turnos
 app.post('/api/pacientes/:pid/turnos', cargarPaciente, (req, res) => {
   const b = req.body;
-  if (!txt(b.motivo)) return res.status(400).json({ error: 'Indique el motivo' });
-  if (!PRIORIDADES.includes(b.prioridad)) return res.status(400).json({ error: 'Prioridad inválida' });
-  if (b.fecha_preferida && !fechaOk(b.fecha_preferida)) return res.status(400).json({ error: 'Fecha preferida inválida' });
-  db.prepare('INSERT INTO turnos (patient_id,motivo,prioridad,fecha_preferida,solicitado_por) VALUES (?,?,?,?,?)')
-    .run(req.paciente.id, txt(b.motivo, 2000), b.prioridad, b.fecha_preferida || null, req.user.id);
+  db.prepare('INSERT INTO turnos (patient_id,motivo,prioridad,solicitado_por) VALUES (?,?,?,?)')
+    .run(req.paciente.id, txt(b.motivo, 2000), 'Programado', req.user.id);
   audit(req, 'solicitar_turno', 'paciente=' + req.paciente.id);
   res.json({ ok: true });
 });
@@ -386,8 +383,7 @@ app.get('/api/turnos', (req, res) => {
     FROM turnos t JOIN patients p ON p.id=t.patient_id LEFT JOIN users u ON u.id=t.solicitado_por LEFT JOIN users g ON g.id=t.gestionado_por
     WHERE (?='' OR t.estado=?) AND (?=1 OR p.provincia=?)
     ORDER BY CASE t.estado WHEN 'Solicitado' THEN 0 WHEN 'Asignado' THEN 1 ELSE 2 END,
-             CASE t.prioridad WHEN 'Urgente' THEN 0 WHEN 'Preferente' THEN 1 ELSE 2 END,
-             COALESCE(t.fecha_asignada, t.fecha_preferida, t.creado)`).all(estado, estado, req.esGarrahan ? 1 : 0, req.user.centro);
+             COALESCE(t.fecha_asignada, t.creado)`).all(estado, estado, req.esGarrahan ? 1 : 0, req.user.centro);
   res.json(rows);
 });
 app.put('/api/turnos/:id', (req, res) => {
