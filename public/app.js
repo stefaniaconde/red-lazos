@@ -135,7 +135,7 @@ router();
 function vistaLogin() {
   ME = null; renderNav(); document.body.classList.add('portada');
   $('#app').innerHTML = `
-  <div class="portada-cab"><div class="logo-grande">∞</div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div>
+  <div class="portada-cab"><div class="logo-portada"><img src="logo-garrahan.png" alt="Hospital Garrahan"></div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div>
   <div class="login"><div class="card">
     <form id="f">
       <div class="campo"><label>Email</label><input name="email" type="email" autocomplete="username" required autofocus></div>
@@ -625,7 +625,7 @@ async function vistaMedicos() {
 // ============================================================ Registro y perfil
 function vistaRegistro() {
   ME = null; renderNav(); document.body.classList.add('portada');
-  $('#app').innerHTML = `<div class="portada-cab"><div class="logo-grande">∞</div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div><div class="login registro"><div class="card">
+  $('#app').innerHTML = `<div class="portada-cab"><div class="logo-portada"><img src="logo-garrahan.png" alt="Hospital Garrahan"></div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div><div class="login registro"><div class="card">
     <h2>Registrarme</h2>
     <p class="muted">Completá tu perfil. Lazos Garrahan revisa cada registro y te habilita para usar la app.</p>
     <form id="f">${camposPerfil({}, true)}

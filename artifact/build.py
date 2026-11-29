@@ -20,6 +20,9 @@ rep("    try { ME = await api('GET', '/me'); } catch (e) { return; }",
     "    try { ME = await api('GET', '/me'); } catch (e) { $('#app').innerHTML = `<div class=\"error\">${esc(e.message)}</div>`; return; }")
 rep("¿Eliminar este control? Quedará registrado en la auditoría.", "¿Eliminar este control? No se puede deshacer.")
 
+import base64
+logo = 'data:image/png;base64,' + base64.b64encode((root/'public/logo-garrahan.png').read_bytes()).decode()
+app = app.replace('src="logo-garrahan.png"', 'src="' + logo + '"')
 html = f'''<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -34,7 +37,7 @@ html = f'''<!DOCTYPE html>
 </head>
 <body>
 <header id="topbar" class="topbar hidden">
-  <div class="brand"><span class="logo">∞</span> Lazos - Trasplante hepático <small>Hospital Juan P. Garrahan</small></div>
+  <div class="brand"><img class="logo-barra" src="{logo}" alt=""> Lazos - Trasplante hepático <small>Hospital Juan P. Garrahan</small></div>
   <nav id="nav"></nav>
 </header>
 <main id="app"><p class="muted">Cargando…</p></main>
