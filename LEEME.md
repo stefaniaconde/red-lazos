@@ -5,13 +5,12 @@ Hospital Garrahan + provincias argentinas + Paraguay.
 
 ## Qué hace
 
-**Acceso con contraseña** y tres perfiles:
+**Acceso con contraseña** y dos perfiles:
 
-| Perfil | Centro | Qué ve / puede hacer |
-|---|---|---|
-| Administrador | Hospital Garrahan | Todo, y además crea usuarios, restablece contraseñas y ve la auditoría |
-| Médico/a Garrahan | Hospital Garrahan | Todos los pacientes de la red. Asigna, reprograma y cierra turnos |
-| Médico/a provincial | Una provincia o Paraguay | **Solo los pacientes de su jurisdicción.** Carga pacientes, controles e intercurrencias; solicita y cancela turnos |
+| Perfil | Qué ve / puede hacer |
+|---|---|
+| **Lazos Garrahan** (un único usuario de coordinación) | Ve todos los pacientes, pide turnos a los médicos de la red, aprueba o da de baja usuarios y ve la auditoría |
+| **Médico/a de la red** (provincias y Paraguay) | Se registra solo (nombre, apellido, centro de atención, provincia, cobertura pública/privada, especialidad, teléfono y mail). Entra recién cuando Lazos Garrahan lo aprueba. Ve los pacientes de su provincia y los que tienen turnos pedidos a él; carga pacientes y controles y confirma turnos |
 
 **Paciente:** nombre, apellido, DNI, fecha de nacimiento (la edad se calcula sola), fecha del TH (se muestra el tiempo post-TH),
 diagnóstico de base, provincia/país de seguimiento, médico referente, contacto e **inmunosupresión actual** (tacrolimus,
@@ -27,8 +26,9 @@ ciclosporina, micofenolato, everolimus, sirolimus, corticoides, otro; con la dos
 **Aviso por WhatsApp:** al guardar un control de provincia aparece el botón "Avisar a Lazos por WhatsApp", que abre
 WhatsApp con el mensaje listo para el número de la coordinación (se cambia en `WPP_LAZOS`, en `public/app.js`).
 
-**Turnos:** el médico provincial toca "Solicitar turno" (con un comentario opcional) y el
-equipo Garrahan lo asigna con fecha, hora e indicaciones. El provincial ve la respuesta en la ficha del paciente.
+**Turnos:** Lazos Garrahan elige provincia y médico registrado, indica si es de seguimiento o control por intercurrencia,
+qué se le pide, observaciones y una fecha aproximada (por ejemplo, "primera quincena de enero 2027"). El médico lo ve en
+su app y lo confirma con fecha, hora, lugar de encuentro e indicaciones. Ambos pasos ofrecen un botón para avisar por WhatsApp.
 
 **Seguridad:** contraseñas cifradas (bcrypt); cambio obligatorio de la contraseña temporal en el primer ingreso; bloqueo de
 la cuenta por 15 minutos después de 5 intentos fallidos; la sesión vence a las 8 h sin uso; protección contra CSRF y XSS;
@@ -42,7 +42,7 @@ El archivo `render.yaml` ya trae la configuración. Al crear el Blueprint en Ren
 | Variable | Uso |
 |---|---|
 | `DATABASE_URL` | Cadena de conexión de Neon (`postgresql://…`) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Administrador inicial; solo se usan en el primer arranque |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Usuario "Lazos Garrahan"; solo se usan en el primer arranque |
 | `SESSION_SECRET` | Render la genera sola |
 
 El plan gratuito de Render "se duerme" tras 15 minutos sin uso: la primera visita después tarda alrededor de 1 minuto en abrir.

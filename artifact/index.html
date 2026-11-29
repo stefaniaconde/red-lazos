@@ -128,6 +128,8 @@ tr.clic:hover td { background: #f3f8fc; }
 .nw { white-space: nowrap; }
 .chk-linea { display: flex; gap: .4rem; align-items: center; color: var(--texto); font-size: .92rem; }
 .chk-linea input { width: auto; }
+.registro { max-width: 760px; }
+.b-confirmado { background: var(--azul-claro); color: var(--azul); }
 
 #b-print { display: none; }
 .pie { max-width: 1200px; margin: 0 auto; padding: 0 1.2rem 1.5rem; font-size: .82rem; color: var(--gris); }
@@ -150,7 +152,7 @@ const STORE = (() => {
     GARRAHAN: 'Hospital Garrahan', ROLES: ['admin', 'garrahan', 'provincial'],
     DROGAS_IS: ['Tacrolimus', 'Ciclosporina', 'Micofenolato', 'Everolimus', 'Sirolimus', 'Meprednisona / Prednisona', 'Otro'],
     TIPOS_INTERCURRENCIA: ['Infección', 'Rechazo (sospecha/confirmado)', 'Complicación biliar', 'Complicación vascular', 'Alteración de laboratorio', 'Toxicidad por IS', 'Internación', 'Otro'],
-    ESTADOS_TURNO: ['Solicitado', 'Asignado', 'Realizado', 'Cancelado']
+    ESTADOS_TURNO: ['Solicitado', 'Confirmado', 'Realizado', 'Cancelado']
   };
   const LAB_CAMPOS = ['peso', 'talla', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas', 'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
   const ECO_CAMPOS = ['arteria_hepatica', 'vena_porta', 'vsh', 'via_biliar', 'liquido_libre', 'bazo'];
@@ -170,8 +172,18 @@ const STORE = (() => {
       if (!db) err(503, 'No se pudo abrir la base de datos. Abrí esta página con tu sesión de Claude iniciada.');
       let perfil = null;
       try { perfil = user ? await user.me() : null; } catch (e) { /* sin perfil */ }
-      me = { id: perfil && perfil.id || 'yo', nombre: (perfil && perfil.name) || 'Equipo TH', email: '', rol: 'garrahan', centro: CAT.GARRAHAN,
-        activo: 1, debe_cambiar: 0, esGarrahan: true, elegirOrigen: true, editaTodo: true };
+      me = { id: perfil && perfil.id || 'yo', nombre: 'Lazos Garrahan', email: '', rol: 'admin', centro: CAT.GARRAHAN,
+        activo: 1, debe_cambiar: 0, esGarrahan: true, elegirOrigen: true, editaTodo: true, cargaMedicos: true, sinCuenta: true };
+      // los contactos de la agenda anterior pasan a "Médicos"
+      try {
+        const viejos = (await db.collection('agenda').get()).docs;
+        for (const d of viejos) {
+          const a = d.data();
+          await db.collection('medicos').doc(d.id).set({ nombre: a.nombre || '', apellido: '', centro_atencion: '', provincia: a.provincia || '', cobertura: '', especialidad: '',
+            telefono: a.telefono || '', wa: a.wa || '', email: '', creado: a.creado || ahora() });
+          await db.collection('agenda').doc(d.id).delete();
+        }
+      } catch (e) { /* sin agenda anterior */ }
     })();
     return listo;
   }
@@ -233,6 +245,10 @@ const STORE = (() => {
     if (mismos.some(p => p.id !== salvoId)) err(400, 'Ya existe un paciente con ese DNI');
   }
   async function getP(pid) { const p = await leer('pacientes', pid); if (!p) err(404, 'Paciente no encontrado'); return p; }
+  const conMedico = (t, ms) => {
+    const md = ms.find(x => x.id === t.medico_id) || {};
+    return Object.assign(t, { medico_nombre: [md.nombre, md.apellido].filter(Boolean).join(' ') || t.medico_nombre || '', medico_centro: md.centro_atencion || '', medico_wa: md.wa || '' });
+  };
   const porFecha = (a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.creado || '').localeCompare(a.creado || '');
 
   async function handle(method, url, b) {
@@ -251,7 +267,7 @@ const STORE = (() => {
         .map(p => Object.assign({}, p, {
           ultimo_control: cs.filter(c => c.patient_id === p.id).map(c => c.fecha).sort().pop() || null,
           intercurrencias_abiertas: is.filter(i => i.patient_id === p.id && i.estado === 'Abierta').length,
-          turnos_pendientes: ts.filter(x => x.patient_id === p.id && ['Solicitado', 'Asignado'].includes(x.estado)).length
+          turnos_pendientes: ts.filter(x => x.patient_id === p.id && ['Solicitado', 'Confirmado'].includes(x.estado)).length
         }));
     }
     if (path === '/pacientes' && method === 'POST') {
@@ -266,16 +282,14 @@ const STORE = (() => {
         await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
         return { ok: true };
       }
-      const [controles, intercurrencias, turnos] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id)]);
+      const [controles, intercurrencias, turnos, medicos] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos')]);
       const ns = await nombres([...controles.map(c => c.cargado_por), ...intercurrencias.map(i => i.cargado_por), ...turnos.map(t => t.solicitado_por), ...turnos.map(t => t.gestionado_por)]);
       const nom = id => ns[id] || '';
       return {
         paciente: p,
         controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
         intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
-        turnos: turnos.sort((a, b) => b.creado.localeCompare(a.creado)).map(t => Object.assign({}, t, {
-          nombre: p.nombre, apellido: p.apellido, dni: p.dni, provincia: p.provincia,
-          solicitado_por_nombre: nom(t.solicitado_por), solicitado_por_centro: '', gestionado_por_nombre: nom(t.gestionado_por) }))
+        turnos: turnos.sort((a, b) => b.creado.localeCompare(a.creado)).map(t => conMedico(Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni }), medicos))
       };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles$/))) {
@@ -312,45 +326,61 @@ const STORE = (() => {
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/turnos$/))) {
       const p = await getP(m[1]);
-      await nuevo('turnos', { patient_id: p.id, motivo: txt(b.motivo, 2000), estado: 'Solicitado', fecha_asignada: null, respuesta: null,
-        solicitado_por: me.id, gestionado_por: null, creado: ahora() });
-      return { ok: true };
-    }
-    if (path === '/agenda' && method === 'GET')
-      return (await lista('agenda')).sort((x, y) => (x.nombre || '').localeCompare(y.nombre || '', 'es'));
-    if (path === '/agenda' && method === 'POST') {
-      const wa = String(b.wa || '').replace(/\D/g, '');
-      if (wa.length < 10) err(400, 'Teléfono inválido');
-      const datos = { nombre: txt(b.nombre, 150) || 'Sin nombre', telefono: txt(b.telefono, 40), wa, provincia: CAT.JURISDICCIONES.includes(b.provincia) ? b.provincia : '' };
-      const ya = await deUno('agenda', 'wa', wa);
-      if (ya.length) { await guardar('agenda', ya[0].id, Object.assign({}, ya[0], datos, { actualizado: ahora() })); return { ok: true, id: ya[0].id }; }
-      return { ok: true, id: await nuevo('agenda', Object.assign(datos, { creado: ahora() })) };
-    }
-    if ((m = path.match(/^\/agenda\/([\w-]+)$/)) && method === 'DELETE') { await borrar('agenda', m[1]); return { ok: true }; }
-    if ((m = path.match(/^\/pacientes\/([\w-]+)\/referente$/))) {
-      const p = await getP(m[1]); const wa = String(b.wa || '').replace(/\D/g, '');
-      if (wa) await guardar('pacientes', p.id, Object.assign({}, p, { referente_tel: wa }));
-      return { ok: true };
+      if (!CAT.JURISDICCIONES.includes(b.provincia)) err(400, 'Elegí la provincia');
+      if (!['Seguimiento', 'Control por intercurrencia'].includes(b.tipo)) err(400, 'Elegí para qué es el turno');
+      if (!txt(b.pedido)) err(400, 'Indicá qué le pedimos');
+      let medico;
+      if (b.medico_nuevo) {
+        const n = b.medico_nuevo;
+        if (!txt(n.nombre) || !txt(n.apellido)) err(400, 'Poné nombre y apellido del médico');
+        medico = { nombre: txt(n.nombre, 100), apellido: txt(n.apellido, 100), centro_atencion: '', provincia: b.provincia, cobertura: '', especialidad: '',
+          telefono: txt(n.telefono, 40), wa: String(n.wa || '').replace(/\D/g, ''), email: '', creado: ahora() };
+        medico.id = await nuevo('medicos', medico);
+      } else {
+        medico = b.medico_id ? await leer('medicos', b.medico_id) : null;
+        if (!medico) err(400, 'Elegí un médico');
+      }
+      const id = await nuevo('turnos', { patient_id: p.id, provincia: b.provincia, medico_id: medico.id, tipo: b.tipo, pedido: txt(b.pedido, 2000),
+        observaciones: txt(b.observaciones, 2000), fecha_aprox: txt(b.fecha_aprox, 80), estado: 'Solicitado', fecha_turno: null, hora: null, lugar: null, indicaciones: null,
+        solicitado_por: me.id, creado: ahora() });
+      return { ok: true, id, medico: { nombre: medico.nombre, apellido: medico.apellido, wa: medico.wa } };
     }
     if (path === '/turnos') {
       const est = q.get('estado') || '';
-      const [ts, ps] = await Promise.all([lista('turnos'), lista('pacientes')]);
+      const [ts, ps, ms] = await Promise.all([lista('turnos'), lista('pacientes'), lista('medicos')]);
       const pm = Object.fromEntries(ps.map(p => [p.id, p]));
-      const ns = await nombres([...ts.map(t => t.solicitado_por), ...ts.map(t => t.gestionado_por)]);
-      const ord = { Solicitado: 0, Asignado: 1 };
-      return ts.filter(t => pm[t.patient_id] && (!est || t.estado === est)).map(t => {
-        const p = pm[t.patient_id];
-        return Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni, provincia: p.provincia,
-          solicitado_por_nombre: ns[t.solicitado_por] || '', solicitado_por_centro: '', gestionado_por_nombre: ns[t.gestionado_por] || '' });
-      }).sort((a, b) => ((ord[a.estado] ?? 2) - (ord[b.estado] ?? 2)) || String(a.fecha_asignada || a.creado).localeCompare(String(b.fecha_asignada || b.creado)));
+      const ord = { Solicitado: 0, Confirmado: 1 };
+      return ts.filter(t => pm[t.patient_id] && (!est || t.estado === est))
+        .map(t => conMedico(Object.assign({}, t, { nombre: pm[t.patient_id].nombre, apellido: pm[t.patient_id].apellido, dni: pm[t.patient_id].dni }), ms))
+        .sort((a, b) => ((ord[a.estado] ?? 2) - (ord[b.estado] ?? 2)) || String(a.fecha_turno || a.creado).localeCompare(String(b.fecha_turno || b.creado)));
     }
     if ((m = path.match(/^\/turnos\/([\w-]+)$/))) {
       const t = await leer('turnos', m[1]); if (!t) err(404, 'Turno no encontrado');
       if (!CAT.ESTADOS_TURNO.includes(b.estado)) err(400, 'Estado inválido');
-      const fa = b.fecha_asignada ? txt(b.fecha_asignada, 16) : t.fecha_asignada;
-      if (b.estado === 'Asignado' && !(fa && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(fa))) err(400, 'Indicá fecha y hora del turno');
-      await guardar('turnos', t.id, Object.assign(t, { estado: b.estado, fecha_asignada: fa || null, respuesta: txt(b.respuesta, 2000) || t.respuesta || null, gestionado_por: me.id, actualizado: ahora() }));
+      if (b.estado === 'Confirmado') {
+        if (!fechaOk(b.fecha_turno)) err(400, 'Indicá la fecha del turno');
+        if (!/^\d{2}:\d{2}$/.test(b.hora || '')) err(400, 'Indicá la hora');
+        if (!txt(b.lugar)) err(400, 'Indicá el lugar de encuentro');
+        Object.assign(t, { fecha_turno: b.fecha_turno, hora: b.hora, lugar: txt(b.lugar, 300), indicaciones: txt(b.indicaciones, 2000) });
+      }
+      t.estado = b.estado; t.actualizado = ahora();
+      await guardar('turnos', t.id, t);
       return { ok: true };
+    }
+    if (path === '/medicos' && method === 'GET') {
+      const pv = q.get('provincia') || '';
+      return (await lista('medicos')).filter(x => !pv || x.provincia === pv)
+        .sort((x, y) => ((x.apellido || '') + (x.nombre || '')).localeCompare((y.apellido || '') + (y.nombre || ''), 'es'));
+    }
+    if (path === '/medicos' || (m = path.match(/^\/medicos\/([\w-]+)$/))) {
+      const id = m && m[1];
+      if (method === 'DELETE') { await borrar('medicos', id); return { ok: true }; }
+      const d = { nombre: txt(b.nombre, 100), apellido: txt(b.apellido, 100), centro_atencion: txt(b.centro_atencion, 200), provincia: CAT.JURISDICCIONES.includes(b.provincia) ? b.provincia : '',
+        cobertura: txt(b.cobertura, 20), especialidad: txt(b.especialidad, 120), telefono: txt(b.telefono, 40), wa: String(b.wa || '').replace(/\D/g, ''), email: txt(b.email, 200) };
+      if (!d.nombre || !d.apellido) err(400, 'Nombre y apellido son obligatorios');
+      if (!d.provincia) err(400, 'Elegí la provincia');
+      if (method === 'PUT') { const ant = await leer('medicos', id); if (!ant) err(404, 'Médico no encontrado'); await guardar('medicos', id, Object.assign(ant, d, { actualizado: ahora() })); return { ok: true }; }
+      return { ok: true, id: await nuevo('medicos', Object.assign(d, { creado: ahora() })) };
     }
     err(404, 'No encontrado');
   }
@@ -449,14 +479,19 @@ function renderNav() {
   top.classList.remove('hidden');
   const h = R.hash;
   const link = (href, txt) => `<a href="${href}" class="${h.startsWith(href) ? 'activo' : ''}">${txt}</a>`;
-  $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') + link('#/agenda', 'Agenda') +
-    (ME.rol === 'admin' ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
-
+  $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
+    (ME.esGarrahan ? link('#/medicos', 'Médicos') : '') +
+    (ME.rol === 'admin' && !ME.sinCuenta ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
+    (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil') + `<button id="salir">Salir</button>`) +
     `<span class="usuario">${esc(ME.nombre)} · ${esc(ME.centro)}</span>`;
+  if ($('#salir')) $('#salir').onclick = async () => { await api('POST', '/logout').catch(() => {}); ME = null; R.hash = '#/login'; };
 }
 
 const rutas = [
   [/^#\/login$/, vistaLogin],
+  [/^#\/registro$/, vistaRegistro],
+  [/^#\/perfil$/, vistaPerfil],
+  [/^#\/medicos$/, vistaMedicos],
   [/^#\/password$/, vistaPassword],
   [/^#\/pacientes$/, vistaPacientes],
   [/^#\/paciente\/nuevo$/, () => vistaFormPaciente(null)],
@@ -464,18 +499,17 @@ const rutas = [
   [/^#\/paciente\/([\w-]+)\/control(?:\/([\w-]+))?$/, m => vistaFormControl(m[1], m[2])],
   [/^#\/paciente\/([\w-]+)(?:\/(\w+))?$/, m => vistaPaciente(m[1], m[2])],
   [/^#\/turnos$/, vistaTurnos],
-  [/^#\/agenda$/, vistaAgenda],
   [/^#\/usuarios$/, vistaUsuarios],
   [/^#\/auditoria$/, vistaAuditoria]
 ];
 async function router() {
   cerrarModal();
   if (!CAT) CAT = await api('GET', '/catalogos');
-  if (!ME && R.hash !== '#/login') {
+  if (!ME && !['#/login', '#/registro'].includes(R.hash)) {
     try { ME = await api('GET', '/me'); } catch (e) { $('#app').innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
   }
   if (ME && ME.debe_cambiar && R.hash !== '#/password') { R.hash = '#/password'; return; }
-  if (ME && (R.hash === '#/login' || !R.hash || R.hash === '#/')) { R.hash = '#/pacientes'; return; }
+  if (ME && (['#/login', '#/registro'].includes(R.hash) || !R.hash || R.hash === '#/')) { R.hash = '#/pacientes'; return; }
   renderNav();
   for (const [re, fn] of rutas) {
     const m = R.hash.match(re);
@@ -496,13 +530,14 @@ function vistaLogin() {
   $('#app').innerHTML = `
   <div class="login"><div class="card">
     <h1><span class="logo">∞</span> Red Lazos</h1>
-    <p class="muted">Seguimiento de pacientes con trasplante hepático pediátrico<br>Hospital Garrahan · Provincias · Paraguay</p>
+    <p class="muted">Seguimiento de pacientes con trasplante hepático pediátrico<br>Lazos Garrahan · Provincias · Paraguay</p>
     <form id="f">
       <div class="campo"><label>Email</label><input name="email" type="email" autocomplete="username" required autofocus></div>
       <div class="campo mt"><label>Contraseña</label><input name="password" type="password" autocomplete="current-password" required></div>
       <button class="btn mt ancho" type="submit">Ingresar</button>
     </form>
-    <p class="muted mt">Acceso exclusivo para profesionales autorizados. Si no tiene usuario, solicítelo a la coordinación de la red.</p>
+    <p class="mt">¿No tenés usuario? <a href="#/registro">Registrate acá</a></p>
+    <p class="muted">Acceso exclusivo para profesionales de la red. Cada registro lo aprueba Lazos Garrahan.</p>
   </div></div>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
@@ -618,14 +653,14 @@ async function vistaFormPaciente(id) {
 async function vistaPaciente(id, tab) {
   tab = tab || 'evolucion';
   const { paciente: p, controles, turnos } = await api('GET', '/pacientes/' + id);
-  const pend = turnos.filter(t => ['Solicitado', 'Asignado'].includes(t.estado)).length;
+  const pend = turnos.filter(t => ['Solicitado', 'Confirmado'].includes(t.estado)).length;
   $('#app').innerHTML = `
     <div class="card">
       <div class="fila"><div><h1>${esc(p.apellido)}, ${esc(p.nombre)}</h1>
         <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span></div>
         <div class="acciones">
           <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
-          <button class="btn sec" id="b-turno">Solicitar turno</button>
+          ${ME.esGarrahan ? '<button class="btn sec" id="b-turno">Solicitar turno</button>' : ''}
           <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>
           <button class="btn sec" id="b-print">Imprimir</button>
         </div></div>
@@ -645,7 +680,7 @@ async function vistaPaciente(id, tab) {
     <div id="panel"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => R.replace('#/paciente/' + id + '/' + b.dataset.tab) || vistaPaciente(id, b.dataset.tab));
   $('#b-print').onclick = () => window.print();
-  $('#b-turno').onclick = () => modalTurno(p);
+  if ($('#b-turno')) $('#b-turno').onclick = () => modalTurno(p);
 
   const panel = $('#panel');
   if (tab === 'evolucion') panel.innerHTML = tablaEvolucion(controles);
@@ -770,66 +805,140 @@ async function vistaFormControl(id, cid) {
   };
 }
 
-// ============================================================ Turnos
-function modalTurno(p) {
+// ============================================================ Turnos (Lazos pide un turno a un médico de la red; el médico lo confirma)
+const TIPOS_TURNO = ['Seguimiento', 'Control por intercurrencia'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const PERIODOS = ['Primera quincena de', 'Segunda quincena de', 'En el transcurso de'];
+function mesesProximos() {
+  const d = new Date(), r = [];
+  for (let i = 0; i < 15; i++) { const x = new Date(d.getFullYear(), d.getMonth() + i, 1); r.push(MESES[x.getMonth()] + ' ' + x.getFullYear()); }
+  return r;
+}
+const nombreMedico = m => [m.nombre, m.apellido].filter(Boolean).join(' ');
+const linkWa = (wa, texto) => 'https://wa.me/' + wa + '?text=' + encodeURIComponent(texto);
+function mensajePedido(p, t) {
+  return `Red Lazos: te pedimos un turno de ${String(t.tipo).toLowerCase()} para ${p.apellido}, ${p.nombre}. Qué le pedimos: ${t.pedido}.` +
+    (t.observaciones ? ` Observaciones: ${t.observaciones}.` : '') + ` Fecha aproximada: ${t.fecha_aprox}. Confirmalo en la app de Red Lazos.`;
+}
+function mensajeConfirmado(p, t) {
+  return `Red Lazos: turno confirmado para ${p.apellido}, ${p.nombre} el ${fmt(t.fecha_turno)} a las ${t.hora} en ${t.lugar}.` + (t.indicaciones ? ` Indicaciones: ${t.indicaciones}` : '');
+}
+
+async function modalTurno(p) {
   const id = p.id;
-  modal(`<h2>Solicitar turno en Garrahan</h2><form id="fm">
-    <div><label>Comentario (opcional)</label><textarea name="motivo" placeholder="Ej: control anual"></textarea></div>
-    <div class="acciones mt"><button class="btn" type="submit">Enviar solicitud</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
-  $('#fm').onsubmit = async e => {
+  const mes = mesesProximos();
+  modal(`<h2>Solicitar turno</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)}</p><form id="fm">
+    <div class="grid">
+      <div><label>Provincia / país *</label><select name="provincia" id="t-prov" required>${opciones(CAT.JURISDICCIONES, p.provincia)}</select></div>
+      <div><label>Médico/a *</label><select name="medico_id" id="t-med" required></select></div>
+    </div>
+    <div id="t-nuevo" class="hidden mt"><div class="grid">
+      <div><label>Nombre *</label><input name="m_nombre"></div><div><label>Apellido *</label><input name="m_apellido"></div>
+      <div><label>Teléfono (WhatsApp)</label><input name="m_telefono" inputmode="tel" placeholder="Ej: 387 412 3456"></div>
+    </div><p class="muted">Queda guardado en "Médicos".</p></div>
+    <div class="mt"><label>Turno para *</label><div class="seg">
+      ${TIPOS_TURNO.map((x, i) => `<input type="radio" name="tipo" id="tt${i}" value="${esc(x)}" ${i === 0 ? 'checked' : ''}><label class="n" for="tt${i}">${esc(x)}</label>`).join('')}
+    </div></div>
+    <div class="mt"><label>¿Qué le pedimos? *</label><textarea name="pedido" required placeholder="Ej: hepatograma, dosaje de tacrolimus y ecografía Doppler"></textarea></div>
+    <div class="mt"><label>Observaciones</label><textarea name="observaciones"></textarea></div>
+    <div class="mt"><label>Fecha aproximada *</label><div class="grid">
+      <select name="periodo">${opciones(PERIODOS)}</select><select name="mes">${opciones(mes, mes[1])}</select></div></div>
+    <div class="acciones mt"><button class="btn" type="submit">Enviar pedido</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+  const f = $('#fm');
+  const cargarMedicos = async () => {
+    const ms = await api('GET', '/medicos?provincia=' + encodeURIComponent($('#t-prov').value));
+    $('#t-med').innerHTML = (ms.length ? '<option value="">Elegí un médico…</option>' : '<option value="">No hay médicos registrados en esta provincia</option>') +
+      ms.map(m => `<option value="${esc(m.id)}">${esc(nombreMedico(m))}${m.centro_atencion ? ' · ' + esc(m.centro_atencion) : ''}${m.especialidad ? ' · ' + esc(m.especialidad) : ''}</option>`).join('') +
+      (ME.cargaMedicos ? '<option value="nuevo">+ Médico nuevo…</option>' : '');
+    const ref = ms.find(m => p.medico_referente && nombreMedico(m).toLowerCase() === String(p.medico_referente).trim().toLowerCase());
+    if (ref) $('#t-med').value = ref.id;
+    mostrarNuevo();
+  };
+  const mostrarNuevo = () => { const n = $('#t-med').value === 'nuevo'; $('#t-nuevo').classList.toggle('hidden', !n); f.elements.m_nombre.required = n; f.elements.m_apellido.required = n; };
+  $('#t-prov').onchange = cargarMedicos; $('#t-med').onchange = mostrarNuevo;
+  await cargarMedicos();
+  f.onsubmit = async e => {
     e.preventDefault();
+    const d = formData(f);
+    const t = { provincia: d.provincia, tipo: d.tipo, pedido: d.pedido, observaciones: d.observaciones, fecha_aprox: d.periodo + ' ' + d.mes };
+    if (d.medico_id === 'nuevo') t.medico_nuevo = { nombre: d.m_nombre, apellido: d.m_apellido, telefono: d.m_telefono, wa: telWpp(d.m_telefono), provincia: d.provincia };
+    else t.medico_id = d.medico_id;
     try {
-      const d = formData(e.target);
-      await api('POST', `/pacientes/${id}/turnos`, d);
+      const r = await api('POST', `/pacientes/${id}/turnos`, t);
       await vistaPaciente(id, 'turnos');
-      modal(`<h2>Turno solicitado</h2><p>¿Querés avisarle al médico referente por WhatsApp?</p>
-        <div class="acciones mt"><button class="btn verde" id="b-ref">Enviar a médico referente</button><button class="btn sec" data-cerrar>Ahora no</button></div>`);
-      $('#b-ref').onclick = () => modalReferente(p, { estado: 'Solicitado', motivo: d.motivo });
-    }
-    catch (err) { mostrarError(e.target, err); }
+      const wa = r.medico && r.medico.wa;
+      modal(`<h2>Pedido de turno enviado</h2><p>${esc(r.medico ? nombreMedico(r.medico) : 'El médico')} lo va a ver en su app para confirmarlo.</p>
+        ${wa ? '<p>¿Le avisás también por WhatsApp?</p>' : '<p class="muted">Este médico no tiene teléfono cargado para avisarle por WhatsApp.</p>'}
+        <div class="acciones mt">${wa ? `<a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(wa, mensajePedido(p, t)))}">Avisar por WhatsApp</a>` : ''}
+        <button class="btn sec" data-cerrar>${wa ? 'Ahora no' : 'Listo'}</button></div>`);
+    } catch (err) { mostrarError(f, err); }
   };
 }
 
 function tablaTurnos(turnos, conPaciente) {
   if (!turnos.length) return '<div class="card muted">No hay turnos.</div>';
-  return `<div class="tabla-scroll"><table><thead><tr>${conPaciente ? '<th>Paciente</th><th>Provincia</th>' : ''}<th>Solicitado</th><th>Comentario</th><th>Estado</th><th>Turno asignado</th><th class="noprint"></th></tr></thead><tbody>
+  return `<div class="tabla-scroll"><table class="stack"><thead><tr>${conPaciente ? '<th>Paciente</th>' : ''}<th>Médico/a</th><th>Pedido</th><th>Fecha aprox.</th><th>Estado</th><th>Turno</th><th class="noprint"></th></tr></thead><tbody>
   ${turnos.map(t => `<tr>
-    ${conPaciente ? `<td><a href="#/paciente/${t.patient_id}">${esc(t.apellido)}, ${esc(t.nombre)}</a><br><span class="muted">DNI ${esc(t.dni)}</span></td><td>${esc(t.provincia)}</td>` : ''}
-    <td>${fmt(t.creado)}<br><span class="muted">${esc(t.solicitado_por_nombre)}${t.solicitado_por_centro ? ' (' + esc(t.solicitado_por_centro) + ')' : ''}</span></td>
-    <td>${esc(t.motivo)}</td><td>${badge(t.estado)}</td>
-    <td>${t.fecha_asignada ? '<b>' + fmt(t.fecha_asignada.replace('T', ' ')) + '</b>' : ''}${t.respuesta ? `<br><span class="muted">${esc(t.respuesta)}</span>` : ''}${t.gestionado_por_nombre ? `<br><span class="muted">por ${esc(t.gestionado_por_nombre)}</span>` : ''}</td>
-    <td class="noprint">${['Solicitado', 'Asignado'].includes(t.estado) ? `<div class="acciones">
-      ${ME.esGarrahan ? `<button class="btn chico" data-asignar="${t.id}">${t.estado === 'Asignado' ? 'Reprogramar' : 'Asignar'}</button>` : ''}
-      ${ME.esGarrahan && t.estado === 'Asignado' ? `<button class="btn chico verde" data-estado="Realizado" data-id="${t.id}">Realizado</button>` : ''}
-      <button class="btn chico verde" data-ref="${t.id}">Enviar a médico referente</button>
-      <button class="btn chico sec" data-estado="Cancelado" data-id="${t.id}">Cancelar</button></div>` : ''}</td>
+    ${conPaciente ? `<td><a href="#/paciente/${esc(t.patient_id)}">${esc(t.apellido)}, ${esc(t.nombre)}</a><br><span class="muted">DNI ${esc(t.dni)}</span></td>` : ''}
+    <td>${esc(t.medico_nombre || '—')}<br><span class="muted">${esc([t.medico_centro, t.provincia].filter(Boolean).join(' · '))}</span></td>
+    <td><span class="badge b-asignado">${esc(t.tipo || 'Seguimiento')}</span><br>${esc(t.pedido || t.motivo || '')}${t.observaciones ? `<br><span class="muted">Obs.: ${esc(t.observaciones)}</span>` : ''}
+      <br><span class="muted">Pedido el ${fmt(t.creado)}</span></td>
+    <td>${esc(t.fecha_aprox || '')}</td><td>${badge(t.estado)}</td>
+    <td>${t.fecha_turno ? `<b class="nw">${fmt(t.fecha_turno)} ${esc(t.hora || '')}</b><br>${esc(t.lugar || '')}${t.indicaciones ? `<br><span class="muted">${esc(t.indicaciones)}</span>` : ''}` : ''}</td>
+    <td class="noprint">${['Solicitado', 'Confirmado'].includes(t.estado) ? `<div class="acciones">
+      <button class="btn chico" data-confirmar="${esc(t.id)}">${t.estado === 'Confirmado' ? 'Cambiar' : 'Confirmar turno'}</button>
+      ${t.estado === 'Confirmado' ? `<button class="btn chico verde" data-estado="Realizado" data-id="${esc(t.id)}">Realizado</button>` : ''}
+      ${ME.esGarrahan && t.medico_wa ? `<button class="btn chico verde" data-wa="${esc(t.id)}">WhatsApp al médico</button>` : ''}
+      ${!ME.esGarrahan && t.estado === 'Confirmado' ? `<button class="btn chico verde" data-lazos="${esc(t.id)}">Avisar a Lazos</button>` : ''}
+      <button class="btn chico sec" data-estado="Cancelado" data-id="${esc(t.id)}">Cancelar</button></div>` : ''}</td>
   </tr>`).join('')}</tbody></table></div>`;
 }
 function enlazarTurnos(cont, recargar, turnos, paciente) {
-  cont.querySelectorAll('[data-ref]').forEach(b => b.onclick = async () => {
-    const t = turnos.find(x => String(x.id) === b.dataset.ref);
-    try { modalReferente(paciente || (await api('GET', '/pacientes/' + t.patient_id)).paciente, t); } catch (e) { alert(e.message); }
-  });
+  const buscar = id => turnos.find(x => String(x.id) === String(id));
+  const pacDe = t => paciente || { id: t.patient_id, nombre: t.nombre, apellido: t.apellido };
   cont.querySelectorAll('[data-estado]').forEach(b => b.onclick = async () => {
     if (b.dataset.estado === 'Cancelado' && !await confirmar('¿Cancelar este turno?')) return;
     try { await api('PUT', '/turnos/' + b.dataset.id, { estado: b.dataset.estado }); toast('Turno actualizado'); recargar(); } catch (e) { alert(e.message); }
   });
-  cont.querySelectorAll('[data-asignar]').forEach(b => b.onclick = () => {
-    modal(`<h2>Asignar turno</h2><form id="fm">
-      <div><label>Fecha y hora *</label><input type="datetime-local" name="fecha_asignada" required></div>
-      <div class="mt"><label>Indicaciones para el equipo provincial / familia</label><textarea name="respuesta" placeholder="Lugar, ayuno, estudios a traer…"></textarea></div>
-      <div class="acciones mt"><button class="btn" type="submit">Asignar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+  cont.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => {
+    const t = buscar(b.dataset.wa), p = pacDe(t);
+    const texto = t.estado === 'Confirmado' ? mensajeConfirmado(p, t) : mensajePedido(p, t);
+    modal(`<h2>WhatsApp a ${esc(t.medico_nombre)}</h2><div class="mt"><label>Mensaje</label><textarea id="w-msg">${esc(texto)}</textarea></div>
+      <div class="acciones mt"><a class="btn verde" id="w-ir" target="_blank" rel="noopener" href="#">Abrir WhatsApp</a><button class="btn sec" data-cerrar>Cancelar</button></div>`);
+    const upd = () => $('#w-ir').href = linkWa(t.medico_wa, $('#w-msg').value);
+    $('#w-msg').oninput = upd; upd();
+  });
+  cont.querySelectorAll('[data-lazos]').forEach(b => b.onclick = () => {
+    const t = buscar(b.dataset.lazos);
+    modal(`<h2>Avisar a Lazos</h2><p>${esc(mensajeConfirmado(pacDe(t), t))}</p>
+      <div class="acciones mt"><a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, mensajeConfirmado(pacDe(t), t)))}">Abrir WhatsApp</a><button class="btn sec" data-cerrar>Cancelar</button></div>`);
+  });
+  cont.querySelectorAll('[data-confirmar]').forEach(b => b.onclick = () => {
+    const t = buscar(b.dataset.confirmar);
+    modal(`<h2>Confirmar turno</h2><p class="muted">${esc(t.tipo || '')} · fecha aproximada pedida: ${esc(t.fecha_aprox || '—')}</p><form id="fm">
+      <div class="grid"><div><label>Fecha *</label><input type="date" name="fecha_turno" required value="${esc(t.fecha_turno || '')}"></div>
+      <div><label>Hora *</label><input type="time" name="hora" required value="${esc(t.hora || '')}"></div></div>
+      <div class="mt"><label>Lugar de encuentro *</label><input name="lugar" required value="${esc(t.lugar || '')}" placeholder="Ej: Hospital Materno Infantil, consultorio 4"></div>
+      <div class="mt"><label>Indicaciones</label><textarea name="indicaciones" placeholder="Ayuno, estudios a traer…">${esc(t.indicaciones || '')}</textarea></div>
+      <div class="acciones mt"><button class="btn" type="submit">Confirmar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
     $('#fm').onsubmit = async e => {
-      e.preventDefault();
-      try { await api('PUT', '/turnos/' + b.dataset.asignar, { estado: 'Asignado', ...formData(e.target) }); cerrarModal(); toast('Turno asignado'); recargar(); }
-      catch (err) { mostrarError(e.target, err); }
+      e.preventDefault(); const d = formData(e.target);
+      try {
+        await api('PUT', '/turnos/' + t.id, { estado: 'Confirmado', ...d });
+        cerrarModal();
+        await recargar();
+        if (!ME.esGarrahan) {
+          const txt = mensajeConfirmado(pacDe(t), d);
+          modal(`<h2>Turno confirmado</h2><p>Avisale a Lazos:</p><div class="acciones mt"><a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, txt))}">Avisar a Lazos por WhatsApp</a><button class="btn sec" data-cerrar>Ahora no</button></div>`);
+        } else toast('Turno confirmado');
+      } catch (err) { mostrarError(e.target, err); }
     };
   });
 }
 async function vistaTurnos() {
-  $('#app').innerHTML = `<div class="fila"><div><h1>Turnos</h1><div class="muted">${ME.esGarrahan ? 'Solicitudes de toda la red. Primero las pendientes de asignar.' : 'Solicitudes de pacientes de ' + esc(ME.centro)}</div></div>
-    <select id="est" class="noprint"><option value="">Todos los estados</option>${opciones(CAT.ESTADOS_TURNO, 'Solicitado')}</select></div>
-    <p class="muted">Para solicitar un turno nuevo, ingrese a la ficha del paciente → “Solicitar turno”.</p><div id="lista" class="mt"></div>`;
+  $('#app').innerHTML = `<div class="fila"><div><h1>Turnos</h1><div class="muted">${ME.esGarrahan ? 'Pedidos de turno a los médicos de la red. Primero los pendientes de confirmar.' : 'Turnos que te pidió el equipo de Lazos. Confirmalos con fecha, hora y lugar.'}</div></div>
+    <select id="est" class="noprint"><option value="">Todos los estados</option>${opciones(CAT.ESTADOS_TURNO)}</select></div>
+    ${ME.esGarrahan ? '<p class="muted">Para pedir un turno nuevo, entrá a la ficha del paciente → “Solicitar turno”.</p>' : ''}<div id="lista" class="mt"></div>`;
   const cargar = async () => {
     const ts = await api('GET', '/turnos?estado=' + encodeURIComponent($('#est').value));
     $('#lista').innerHTML = tablaTurnos(ts, true); enlazarTurnos($('#lista'), cargar, ts);
@@ -838,7 +947,7 @@ async function vistaTurnos() {
   await cargar();
 }
 
-// ============================================================ Envío al médico referente y agenda
+// ============================================================ Médicos de la red
 // Convierte un teléfono escrito como sea a formato de WhatsApp (Argentina por defecto; +595 para Paraguay)
 function telWpp(tel) {
   const t = String(tel || '').trim();
@@ -852,120 +961,130 @@ function telWpp(tel) {
   if (d.length === 12) { for (const n of [2, 3, 4]) if (d.substr(n, 2) === '15') { d = d.slice(0, n) + d.slice(n + 2); break; } }
   return d.length === 10 ? '549' + d : '';
 }
-function mensajeReferente(p, t) {
-  const quien = `${p.apellido}, ${p.nombre}`;
-  if (t.estado === 'Asignado' && t.fecha_asignada)
-    return `Red Lazos: ${quien} tiene turno en el Hospital Garrahan el ${fmt(t.fecha_asignada.replace('T', ' '))}.` + (t.respuesta ? ` Indicaciones: ${t.respuesta}` : '');
-  return `Red Lazos: se solicitó un turno en el Hospital Garrahan para ${quien}.` + (t.motivo ? ` Motivo: ${t.motivo}.` : '') + ' Te avisamos la fecha cuando esté asignado.';
+const COBERTURAS = ['Pública', 'Privada'];
+// Campos del perfil de un médico (los mismos en el registro, en "Mi perfil" y en la lista de médicos)
+function camposPerfil(m, conEmail) {
+  m = m || {};
+  return `<div class="grid">
+    <div><label>Nombre *</label><input name="nombre" required value="${esc(m.nombre)}"></div>
+    <div><label>Apellido *</label><input name="apellido" required value="${esc(m.apellido)}"></div>
+    <div><label>Centro de atención *</label><input name="centro_atencion" required value="${esc(m.centro_atencion)}" placeholder="Ej: Hospital Materno Infantil de Salta"></div>
+    <div><label>Provincia de atención *</label><select name="provincia" required><option value="">Seleccionar…</option>${opciones(CAT.JURISDICCIONES, m.provincia)}</select></div>
+    <div><label>Cobertura *</label><select name="cobertura" required><option value="">Seleccionar…</option>${opciones(COBERTURAS, m.cobertura)}</select></div>
+    <div><label>Especialidad *</label><input name="especialidad" required value="${esc(m.especialidad)}" placeholder="Ej: Pediatría, Gastroenterología"></div>
+    <div><label>Teléfono (WhatsApp) *</label><input name="telefono" required inputmode="tel" value="${esc(m.telefono)}" placeholder="Ej: 387 412 3456"></div>
+    ${conEmail ? `<div><label>Mail *</label><input name="email" type="email" required autocomplete="username" value="${esc(m.email)}"></div>` : ''}
+  </div><p class="muted">Teléfono con código de área, sin 0 ni 15. Para Paraguay empezá con +595.</p>`;
 }
-async function modalReferente(p, t) {
-  const agenda = await api('GET', '/agenda');
-  const norm = x => String(x || '').trim().toLowerCase();
-  const pre = agenda.find(a => p.referente_tel && a.wa === p.referente_tel) || agenda.find(a => p.medico_referente && norm(a.nombre) === norm(p.medico_referente));
-  modal(`<h2>Enviar a médico referente</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)}</p><form id="fm">
-    <div><label>Contacto</label><select id="ag-sel">
-      <option value="">+ Nuevo número…</option>
-      ${agenda.map(a => `<option value="${esc(a.id)}" ${pre && pre.id === a.id ? 'selected' : ''}>${esc(a.nombre)} · ${esc(a.telefono)}${a.provincia ? ' · ' + esc(a.provincia) : ''}</option>`).join('')}
-    </select></div>
-    <div id="ag-nuevo" class="mt">
-      <div class="grid"><div><label>Nombre del médico/a</label><input name="nombre" value="${esc(p.medico_referente)}"></div>
-      <div><label>Teléfono (WhatsApp)</label><input name="telefono" inputmode="tel" placeholder="Ej: 387 412 3456"></div></div>
-      <p class="muted">Con código de área, sin 0 ni 15. Para Paraguay empezá con +595.</p>
-      <label class="chk-linea"><input type="checkbox" id="ag-guardar" checked> Guardar en la agenda</label>
-    </div>
-    <div class="mt"><label>Mensaje</label><textarea id="ag-msg">${esc(mensajeReferente(p, t))}</textarea></div>
-    <div class="acciones mt"><a class="btn verde" id="ag-ir" target="_blank" rel="noopener" href="#">Abrir WhatsApp</a><button type="button" class="btn sec" data-cerrar>Cancelar</button></div>
-  </form>`);
-  const f = $('#fm'), sel = $('#ag-sel'), ir = $('#ag-ir');
-  const elegido = () => agenda.find(a => a.id === sel.value);
-  const numero = () => elegido() ? elegido().wa : telWpp(f.elements.telefono.value);
-  const actualizar = () => {
-    $('#ag-nuevo').classList.toggle('hidden', !!elegido());
-    const n = numero();
-    ir.href = n ? 'https://wa.me/' + n + '?text=' + encodeURIComponent($('#ag-msg').value) : '#';
-  };
-  sel.onchange = actualizar; f.oninput = actualizar; actualizar();
-  ir.onclick = e => {
-    const n = numero();
-    if (!n) { e.preventDefault(); mostrarError(f, new Error('Elegí un contacto o escribí un teléfono válido')); return; }
-    const c = elegido();
-    const guardarNuevo = !c && $('#ag-guardar').checked;
-    setTimeout(async () => {
-      try {
-        if (guardarNuevo) await api('POST', '/agenda', { nombre: f.elements.nombre.value || 'Sin nombre', telefono: f.elements.telefono.value, wa: n, provincia: p.provincia || '' });
-        if (p.id && p.referente_tel !== n) await api('POST', `/pacientes/${p.id}/referente`, { wa: n });
-      } catch (err) { /* el envío ya se abrió; si falla el guardado no se interrumpe */ }
-      cerrarModal(); toast(guardarNuevo ? 'Contacto guardado en la agenda' : 'Listo');
-    }, 0);
-  };
+function leerPerfil(f) {
+  const d = formData(f); d.wa = telWpp(d.telefono);
+  if (!d.wa) throw new Error('Teléfono inválido: poné el código de área, sin 0 ni 15 (Paraguay: +595…)');
+  return d;
 }
-async function vistaAgenda() {
-  const ag = await api('GET', '/agenda');
-  $('#app').innerHTML = `<div class="fila"><div><h1>Agenda</h1><div class="muted">Médicos referentes. Se completa sola cada vez que enviás un turno a un número nuevo.</div></div>
-    <button class="btn" id="ag-add">+ Agregar contacto</button></div>
-    <div class="card fila mt"><input id="ag-q" class="flex1" placeholder="Buscar por nombre, teléfono o provincia…"></div>
-    <div id="ag-lista"></div>`;
+async function vistaMedicos() {
+  const ms = await api('GET', '/medicos');
+  $('#app').innerHTML = `<div class="fila"><div><h1>Médicos de la red</h1><div class="muted">${ME.cargaMedicos ? 'Médicos a los que se les pueden pedir turnos.' : 'Médicos registrados y aprobados. Los registros nuevos se aprueban en “Usuarios”.'}</div></div>
+    ${ME.cargaMedicos ? '<button class="btn" id="m-add">+ Agregar médico</button>' : ''}</div>
+    <div class="card fila mt"><input id="m-q" class="flex1" placeholder="Buscar por nombre, centro, especialidad…">
+      <select id="m-prov"><option value="">Todas las provincias</option>${opciones(CAT.JURISDICCIONES)}</select></div>
+    <div id="m-lista"></div>`;
   const pintar = () => {
-    const q = $('#ag-q').value.toLowerCase();
-    const xs = ag.filter(a => (a.nombre + ' ' + a.telefono + ' ' + (a.provincia || '')).toLowerCase().includes(q));
-    $('#ag-lista').innerHTML = !xs.length ? '<div class="card muted">Todavía no hay contactos.</div>' : `<div class="tabla-scroll"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Provincia / país</th><th></th></tr></thead><tbody>
-      ${xs.map(a => `<tr><td>${esc(a.nombre)}</td><td class="nw">${esc(a.telefono)}</td><td>${esc(a.provincia || '')}</td>
-        <td><div class="acciones"><a class="btn chico verde" target="_blank" rel="noopener" href="https://wa.me/${esc(a.wa)}">WhatsApp</a>
-        <button class="btn chico peligro" data-borrar="${esc(a.id)}">Borrar</button></div></td></tr>`).join('')}</tbody></table></div>`;
+    const q = $('#m-q').value.toLowerCase(), pv = $('#m-prov').value;
+    const xs = ms.filter(m => (!pv || m.provincia === pv) && [nombreMedico(m), m.centro_atencion, m.especialidad, m.telefono, m.email].join(' ').toLowerCase().includes(q));
+    $('#m-lista').innerHTML = !xs.length ? '<div class="card muted">No hay médicos para mostrar.</div>' : `<div class="tabla-scroll"><table class="stack"><thead><tr><th>Médico/a</th><th>Especialidad</th><th>Centro</th><th>Provincia</th><th>Cobertura</th><th>Contacto</th><th></th></tr></thead><tbody>
+      ${xs.map(m => `<tr><td><b>${esc(nombreMedico(m))}</b></td><td>${esc(m.especialidad || '')}</td><td>${esc(m.centro_atencion || '')}</td><td>${esc(m.provincia || '')}</td><td>${esc(m.cobertura || '')}</td>
+        <td><span class="nw">${esc(m.telefono || '')}</span>${m.email ? '<br>' + esc(m.email) : ''}</td>
+        <td><div class="acciones">${m.wa ? `<a class="btn chico verde" target="_blank" rel="noopener" href="https://wa.me/${esc(m.wa)}">WhatsApp</a>` : ''}
+        ${ME.cargaMedicos ? `<button class="btn chico sec" data-editar="${esc(m.id)}">Editar</button><button class="btn chico peligro" data-borrar="${esc(m.id)}">Borrar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`;
     document.querySelectorAll('[data-borrar]').forEach(b => b.onclick = async () => {
-      const a = ag.find(x => x.id === b.dataset.borrar);
-      if (!await confirmar(`¿Borrar a ${a.nombre} de la agenda?`)) return;
-      try { await api('DELETE', '/agenda/' + a.id); vistaAgenda(); } catch (e) { alert(e.message); }
+      const m = ms.find(x => x.id === b.dataset.borrar);
+      if (!await confirmar(`¿Borrar a ${nombreMedico(m)}?`)) return;
+      try { await api('DELETE', '/medicos/' + m.id); vistaMedicos(); } catch (e) { alert(e.message); }
     });
+    document.querySelectorAll('[data-editar]').forEach(b => b.onclick = () => formMedico(ms.find(x => x.id === b.dataset.editar)));
   };
-  $('#ag-q').oninput = pintar; pintar();
-  $('#ag-add').onclick = () => {
-    modal(`<h2>Nuevo contacto</h2><form id="fm">
-      <div><label>Nombre *</label><input name="nombre" required></div>
-      <div class="mt"><label>Teléfono (WhatsApp) *</label><input name="telefono" inputmode="tel" required placeholder="Ej: 387 412 3456"></div>
-      <p class="muted">Con código de área, sin 0 ni 15. Para Paraguay empezá con +595.</p>
-      <div class="mt"><label>Provincia / país</label><select name="provincia"><option value=""></option>${opciones(CAT.JURISDICCIONES)}</select></div>
+  const formMedico = m => {
+    modal(`<h2>${m ? 'Editar médico' : 'Nuevo médico'}</h2><form id="fm">${camposPerfil(m, false)}
+      <div class="mt"><label>Mail</label><input name="email" type="email" value="${esc(m && m.email)}"></div>
       <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
     $('#fm').onsubmit = async e => {
-      e.preventDefault(); const d = formData(e.target); d.wa = telWpp(d.telefono);
-      if (!d.wa) return mostrarError(e.target, new Error('Teléfono inválido: poné el código de área, sin 0 ni 15'));
-      try { await api('POST', '/agenda', d); cerrarModal(); toast('Contacto guardado'); vistaAgenda(); } catch (err) { mostrarError(e.target, err); }
+      e.preventDefault();
+      try { const d = leerPerfil(e.target); await api(m ? 'PUT' : 'POST', '/medicos' + (m ? '/' + m.id : ''), d); cerrarModal(); toast('Guardado'); vistaMedicos(); }
+      catch (err) { mostrarError(e.target, err); }
     };
+  };
+  $('#m-q').oninput = pintar; $('#m-prov').onchange = pintar; pintar();
+  if ($('#m-add')) $('#m-add').onclick = () => formMedico(null);
+}
+
+// ============================================================ Registro y perfil
+function vistaRegistro() {
+  ME = null; renderNav();
+  $('#app').innerHTML = `<div class="login registro"><div class="card">
+    <h1>Registrarme en Red Lazos</h1>
+    <p class="muted">Completá tu perfil. Lazos Garrahan revisa cada registro y te habilita para usar la app.</p>
+    <form id="f">${camposPerfil({}, true)}
+      <div class="grid mt"><div><label>Contraseña * (mín. 10 caracteres, letras y números)</label><input name="password" type="password" autocomplete="new-password" minlength="10" required></div>
+      <div><label>Repetir contraseña *</label><input name="password2" type="password" autocomplete="new-password" required></div></div>
+      <button class="btn mt" type="submit">Enviar registro</button>
+    </form>
+    <p class="mt"><a href="#/login">Ya tengo usuario: ingresar</a></p></div></div>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const d = leerPerfil(e.target);
+      if (d.password !== d.password2) throw new Error('Las contraseñas no coinciden');
+      await api('POST', '/registro', d);
+      $('#app').innerHTML = `<div class="login"><div class="card"><h1>¡Registro enviado!</h1>
+        <div class="ok">Lazos Garrahan va a revisar tus datos. Cuando te habiliten, vas a poder ingresar con tu mail y contraseña.</div>
+        <p class="mt"><a class="btn" href="#/login">Volver al ingreso</a></p></div></div>`;
+    } catch (err) { mostrarError(e.target, err); }
+  };
+}
+async function vistaPerfil() {
+  const m = await api('GET', '/perfil');
+  $('#app').innerHTML = `<div class="login registro"><div class="card"><h1>Mi perfil</h1>
+    <form id="f">${ME.rol === 'admin' ? `<div><label>Nombre</label><input name="nombre" required value="${esc(m.nombre)}"></div>
+      <div class="mt"><label>Teléfono (WhatsApp)</label><input name="telefono" inputmode="tel" value="${esc(m.telefono)}"></div>` : camposPerfil(m, false)}
+      <p class="muted">Mail de ingreso: ${esc(m.email)}</p>
+      <div class="acciones mt"><button class="btn" type="submit">Guardar</button><a class="btn sec" href="#/password">Cambiar contraseña</a></div></form></div></div>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    try { const d = ME.rol === 'admin' ? Object.assign(formData(e.target), { wa: telWpp(formData(e.target).telefono) }) : leerPerfil(e.target); await api('PUT', '/perfil', d); ME = await api('GET', '/me'); renderNav(); toast('Perfil guardado'); }
+    catch (err) { mostrarError(e.target, err); }
   };
 }
 
-// ============================================================ Usuarios (admin)
+// ============================================================ Usuarios (solo Lazos Garrahan)
 async function vistaUsuarios() {
   const us = await api('GET', '/usuarios');
-  $('#app').innerHTML = `<div class="fila"><h1>Usuarios</h1><button class="btn" id="nuevo">+ Nuevo usuario</button></div>
-    <div class="tabla-scroll mt"><table><thead><tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Centro</th><th>Estado</th><th></th></tr></thead><tbody>
-    ${us.map(u => `<tr><td>${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc({ admin: 'Administrador (Garrahan)', garrahan: 'Médico/a Garrahan', provincial: 'Médico/a provincial' }[u.rol])}</td>
-      <td>${esc(u.centro)}</td><td>${u.activo ? (u.debe_cambiar ? badge('Pendiente 1er ingreso') : badge('Activo')) : badge('Inactivo')}</td>
-      <td><div class="acciones"><button class="btn chico sec" data-reset="${u.id}">Restablecer contraseña</button>
-      ${u.id !== ME.id ? `<button class="btn chico ${u.activo ? 'peligro' : 'verde'}" data-act="${u.id}" data-v="${u.activo ? 0 : 1}">${u.activo ? 'Desactivar' : 'Activar'}</button>` : ''}</div></td></tr>`).join('')}
+  const pend = us.filter(u => u.rol !== 'admin' && !u.aprobado);
+  $('#app').innerHTML = `<div class="fila"><div><h1>Usuarios</h1><div class="muted">Los médicos se registran solos desde la pantalla de ingreso. Acá los aprobás o los das de baja.</div></div></div>
+    ${pend.length ? `<div class="aviso mt">${pend.length} registro(s) esperando aprobación.</div>` : ''}
+    <div class="tabla-scroll mt"><table class="stack"><thead><tr><th>Médico/a</th><th>Centro / provincia</th><th>Especialidad / cobertura</th><th>Contacto</th><th>Estado</th><th></th></tr></thead><tbody>
+    ${us.map(u => `<tr><td><b>${esc(nombreMedico(u))}</b>${u.rol === 'admin' ? '<br><span class="muted">Coordinación</span>' : ''}</td>
+      <td>${esc(u.centro_atencion || '')}<br><span class="muted">${esc(u.provincia || u.centro || '')}</span></td>
+      <td>${esc(u.especialidad || '')}<br><span class="muted">${esc(u.cobertura || '')}</span></td>
+      <td>${esc(u.email)}<br><span class="muted nw">${esc(u.telefono || '')}</span></td>
+      <td>${!u.activo ? badge('Inactivo') : (u.rol !== 'admin' && !u.aprobado ? '<span class="badge b-solicitado">Pendiente</span>' : badge('Activo'))}</td>
+      <td><div class="acciones">
+        ${u.rol !== 'admin' && !u.aprobado && u.activo ? `<button class="btn chico verde" data-aprobar="${u.id}">Aprobar</button>` : ''}
+        ${u.rol !== 'admin' && u.aprobado ? `<button class="btn chico sec" data-reset="${u.id}">Restablecer contraseña</button>` : ''}
+        ${u.id !== ME.id ? `<button class="btn chico ${u.activo ? 'peligro' : 'verde'}" data-act="${u.id}" data-v="${u.activo ? 0 : 1}">${u.activo ? (u.aprobado ? 'Dar de baja' : 'Rechazar') : 'Reactivar'}</button>` : ''}
+      </div></td></tr>`).join('')}
     </tbody></table></div>`;
-  const mostrarClave = (email, clave) => modal(`<h2>Contraseña temporal</h2><div class="ok">Comunique esta contraseña a <b>${esc(email)}</b> por un canal seguro. Se le pedirá cambiarla en el primer ingreso. No volverá a mostrarse.</div>
+  const mostrarClave = (email, clave) => modal(`<h2>Contraseña temporal</h2><div class="ok">Comunique esta contraseña a <b>${esc(email)}</b> por un canal seguro. Se le pedirá cambiarla en el próximo ingreso. No volverá a mostrarse.</div>
     <p class="mt"><span class="clave">${esc(clave)}</span></p><div class="acciones mt"><button class="btn" data-cerrar>Listo</button></div>`);
-  $('#nuevo').onclick = () => {
-    modal(`<h2>Nuevo usuario</h2><form id="fm">
-      <div><label>Nombre y apellido *</label><input name="nombre" required></div>
-      <div class="mt"><label>Email *</label><input type="email" name="email" required></div>
-      <div class="mt"><label>Rol *</label><select name="rol" id="rol">
-        <option value="provincial">Médico/a provincial</option><option value="garrahan">Médico/a Garrahan (TH)</option><option value="admin">Administrador (Garrahan)</option></select></div>
-      <div class="mt" id="c-centro"><label>Provincia / país *</label><select name="centro"><option value="">Seleccionar…</option>${opciones(CAT.JURISDICCIONES)}</select></div>
-      <div class="acciones mt"><button class="btn" type="submit">Crear</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
-    $('#rol').onchange = () => $('#c-centro').classList.toggle('hidden', $('#rol').value !== 'provincial');
-    $('#fm').onsubmit = async e => {
-      e.preventDefault(); const d = formData(e.target);
-      try { const r = await api('POST', '/usuarios', d); await vistaUsuarios(); mostrarClave(d.email, r.password_temporal); } catch (err) { mostrarError(e.target, err); }
-    };
-  };
+  document.querySelectorAll('[data-aprobar]').forEach(b => b.onclick = async () => {
+    try { await api('POST', `/usuarios/${b.dataset.aprobar}/aprobar`); toast('Usuario aprobado'); vistaUsuarios(); } catch (e) { alert(e.message); }
+  });
   document.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
     const u = us.find(x => x.id == b.dataset.reset);
     if (!await confirmar(`¿Restablecer la contraseña de ${u.email}?`)) return;
     try { const r = await api('POST', `/usuarios/${u.id}/reset`); await vistaUsuarios(); mostrarClave(u.email, r.password_temporal); } catch (e) { alert(e.message); }
   });
   document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    if (b.dataset.v === '0' && !await confirmar('¿Dar de baja / rechazar a este usuario? No va a poder ingresar.')) return;
     try { await api('POST', `/usuarios/${b.dataset.act}/activo`, { activo: b.dataset.v === '1' }); vistaUsuarios(); } catch (e) { alert(e.message); }
   });
 }

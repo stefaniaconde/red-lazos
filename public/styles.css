@@ -121,3 +121,5 @@ tr.clic:hover td { background: #f3f8fc; }
 .nw { white-space: nowrap; }
 .chk-linea { display: flex; gap: .4rem; align-items: center; color: var(--texto); font-size: .92rem; }
 .chk-linea input { width: auto; }
+.registro { max-width: 760px; }
+.b-confirmado { background: var(--azul-claro); color: var(--azul); }

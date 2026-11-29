@@ -19,6 +19,9 @@ const one = async (sql, ...a) => (await all(sql, ...a))[0];
 const run = async (sql, ...a) => { const r = await pool.query(conv(sql), a); return { changes: r.rowCount, rows: r.rows }; };
 const NOW = "to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS')";
 
+const TURNOS_SQL = `SELECT t.*, m.nombre || ' ' || m.apellido medico_nombre, m.centro_atencion medico_centro, m.wa medico_wa,
+  p.nombre, p.apellido, p.dni FROM turnos t JOIN patients p ON p.id=t.patient_id LEFT JOIN users m ON m.id=t.medico_id`;
+
 // ---------------------------------------------------------------- Catálogos
 const JURISDICCIONES = [
   'Buenos Aires', 'CABA', 'Catamarca', 'Chaco', 'Chubut', 'Córdoba', 'Corrientes',
@@ -27,10 +30,12 @@ const JURISDICCIONES = [
   'Santiago del Estero', 'Tierra del Fuego', 'Tucumán', 'Paraguay'
 ];
 const GARRAHAN = 'Hospital Garrahan';
-const ROLES = ['admin', 'garrahan', 'provincial'];
+const ROLES = ['admin', 'provincial'];  // admin = Lazos Garrahan (coordinación, un solo usuario)
+const COBERTURAS = ['Pública', 'Privada'];
+const TIPOS_TURNO = ['Seguimiento', 'Control por intercurrencia'];
 const DROGAS_IS = ['Tacrolimus', 'Ciclosporina', 'Micofenolato', 'Everolimus', 'Sirolimus', 'Meprednisona / Prednisona', 'Otro'];
 const TIPOS_INTERCURRENCIA = ['Infección', 'Rechazo (sospecha/confirmado)', 'Complicación biliar', 'Complicación vascular', 'Alteración de laboratorio', 'Toxicidad por IS', 'Internación', 'Otro'];
-const ESTADOS_TURNO = ['Solicitado', 'Asignado', 'Realizado', 'Cancelado'];
+const ESTADOS_TURNO = ['Solicitado', 'Confirmado', 'Realizado', 'Cancelado'];
 
 // ---------------------------------------------------------------- Esquema
 const ESQUEMA = `
@@ -79,6 +84,24 @@ CREATE TABLE IF NOT EXISTS agenda (
   creado TEXT NOT NULL DEFAULT (${NOW})
 );
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS referente_tel TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS apellido TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS centro_atencion TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS cobertura TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS especialidad TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telefono TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS wa TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS aprobado INTEGER NOT NULL DEFAULT 0;
+UPDATE users SET aprobado=1 WHERE rol='admin';
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS provincia TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS medico_id INTEGER REFERENCES users(id);
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS tipo TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS pedido TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS observaciones TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS fecha_aprox TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS fecha_turno TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS hora TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS lugar TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS indicaciones TEXT;
 CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, uid INTEGER, data TEXT NOT NULL, expira BIGINT NOT NULL);
 `;
 
@@ -88,8 +111,8 @@ async function iniciarBase() {
   if ((await one('SELECT COUNT(*)::int n FROM users')).n > 0) return;
   const email = process.env.ADMIN_EMAIL || 'admin@lazos.local';
   const pass = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
-  await run('INSERT INTO users (nombre,email,password_hash,rol,centro,debe_cambiar) VALUES (?,?,?,?,?,1)',
-    'Administrador', email, bcrypt.hashSync(pass, 12), 'admin', GARRAHAN);
+  await run('INSERT INTO users (nombre,email,password_hash,rol,centro,debe_cambiar,aprobado) VALUES (?,?,?,?,?,1,1)',
+    'Lazos Garrahan', email, bcrypt.hashSync(pass, 12), 'admin', GARRAHAN);
   console.log('\n=== Usuario administrador creado: ' + email + ' ===');
   if (!process.env.ADMIN_PASSWORD) console.log('  Contraseña: ' + pass);
   console.log('  (se pedirá cambiar la contraseña en el primer ingreso)\n');
@@ -150,10 +173,11 @@ const audit = (req, accion, detalle) =>
 
 async function auth(req, res, next) {
   if (!req.session.uid) return res.status(401).json({ error: 'No autenticado' });
-  const u = await one('SELECT id,nombre,email,rol,centro,activo,debe_cambiar FROM users WHERE id=?', req.session.uid);
-  if (!u || !u.activo) { req.session.destroy(() => {}); return res.status(401).json({ error: 'No autenticado' }); }
+  const u = await one('SELECT id,nombre,apellido,email,rol,centro,activo,aprobado,debe_cambiar FROM users WHERE id=?', req.session.uid);
+  if (!u || !u.activo || !u.aprobado) { req.session.destroy(() => {}); return res.status(401).json({ error: 'No autenticado' }); }
   req.user = u;
-  req.esGarrahan = u.rol === 'admin' || u.rol === 'garrahan';
+  req.esGarrahan = u.rol === 'admin';
+  u.nombre = [u.nombre, u.apellido].filter(Boolean).join(' ');
   if (u.debe_cambiar && !['/me', '/password', '/logout'].includes(req.path))
     return res.status(403).json({ error: 'Debe cambiar su contraseña', debe_cambiar: true });
   next();
@@ -163,7 +187,9 @@ const soloAdmin = (req, res, next) => req.user.rol === 'admin' ? next() : res.st
 // Acceso a un paciente: Garrahan ve todos; provinciales solo los de su jurisdicción
 async function cargarPaciente(req, res, next) {
   const p = await one('SELECT * FROM patients WHERE id=?', Number(req.params.pid) || 0);
-  if (!p || (!req.esGarrahan && p.provincia !== req.user.centro)) return res.status(404).json({ error: 'Paciente no encontrado' });
+  if (!p || (!req.esGarrahan && p.provincia !== req.user.centro &&
+      !(await one('SELECT 1 x FROM turnos WHERE patient_id=? AND medico_id=?', p.id, req.user.id))))
+    return res.status(404).json({ error: 'Paciente no encontrado' });
   p.inmunosupresion = JSON.parse(p.inmunosupresion);
   req.paciente = p;
   next();
@@ -211,6 +237,10 @@ app.post('/api/login', async (req, res) => {
   const u = await one('SELECT * FROM users WHERE lower(email)=lower(?)', email);
   const fallo = () => res.status(401).json({ error: 'Email o contraseña incorrectos' });
   if (!u || !u.activo) { bcrypt.compareSync(pass, DUMMY_HASH); return fallo(); }
+  if (u.rol !== 'admin' && !u.aprobado) {
+    if (!bcrypt.compareSync(pass, u.password_hash)) return fallo();
+    return res.status(403).json({ error: 'Tu registro todavía está pendiente de aprobación por Lazos Garrahan.' });
+  }
   if (u.bloqueado_hasta && Number(u.bloqueado_hasta) > Date.now())
     return res.status(429).json({ error: 'Cuenta bloqueada temporalmente por intentos fallidos. Intente en 15 minutos.' });
   if (!bcrypt.compareSync(pass, u.password_hash)) {
@@ -228,9 +258,63 @@ app.post('/api/login', async (req, res) => {
   });
 });
 
-app.use('/api', (req, res, next) => (req.path === '/login' || req.path === '/catalogos') ? next() : auth(req, res, next));
+// Registro de médicos: queda pendiente hasta que Lazos Garrahan lo aprueba
+function leerPerfil(b) {
+  const p = { nombre: txt(b.nombre, 100), apellido: txt(b.apellido, 100), centro_atencion: txt(b.centro_atencion, 200),
+    provincia: txt(b.provincia, 50), cobertura: txt(b.cobertura, 20), especialidad: txt(b.especialidad, 120),
+    telefono: txt(b.telefono, 40), wa: String(b.wa || '').replace(/\D/g, '') };
+  if (!p.nombre || !p.apellido) return ['Nombre y apellido son obligatorios'];
+  if (!p.centro_atencion) return ['Indicá el centro de atención'];
+  if (!JURISDICCIONES.includes(p.provincia)) return ['Elegí la provincia de atención'];
+  if (!COBERTURAS.includes(p.cobertura)) return ['Elegí la cobertura'];
+  if (!p.especialidad) return ['Indicá la especialidad'];
+  if (p.wa.length < 10 || p.wa.length > 15) return ['Teléfono inválido'];
+  return [null, p];
+}
+const passOk = p => p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
+app.post('/api/registro', async (req, res) => {
+  const [err, p] = leerPerfil(req.body);
+  if (err) return res.status(400).json({ error: err });
+  const email = txt(req.body.email, 200), pass = String(req.body.password || '');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Mail inválido' });
+  if (!passOk(pass)) return res.status(400).json({ error: 'La contraseña debe tener al menos 10 caracteres, con letras y números' });
+  try {
+    await run(`INSERT INTO users (nombre,apellido,email,password_hash,rol,centro,centro_atencion,cobertura,especialidad,telefono,wa,debe_cambiar,aprobado)
+      VALUES (?,?,?,?,'provincial',?,?,?,?,?,?,0,0)`, p.nombre, p.apellido, email, bcrypt.hashSync(pass, 12), p.provincia, p.centro_atencion, p.cobertura, p.especialidad, p.telefono, p.wa);
+  } catch (e) {
+    if (esDuplicado(e)) return res.status(400).json({ error: 'Ya hay un usuario registrado con ese mail' });
+    throw e;
+  }
+  await run('INSERT INTO auditoria (accion,detalle) VALUES (?,?)', 'registro', email);
+  res.json({ ok: true });
+});
 
-app.get('/api/catalogos', (req, res) => res.json({ JURISDICCIONES, GARRAHAN, ROLES, DROGAS_IS, TIPOS_INTERCURRENCIA, ESTADOS_TURNO }));
+app.use('/api', (req, res, next) => (['/login', '/catalogos', '/registro'].includes(req.path)) ? next() : auth(req, res, next));
+
+app.get('/api/catalogos', (req, res) => res.json({ JURISDICCIONES, GARRAHAN, ROLES, DROGAS_IS, TIPOS_INTERCURRENCIA, ESTADOS_TURNO, COBERTURAS, TIPOS_TURNO }));
+app.get('/api/perfil', async (req, res) =>
+  res.json(await one('SELECT nombre,apellido,email,centro provincia,centro_atencion,cobertura,especialidad,telefono FROM users WHERE id=?', req.user.id)));
+app.put('/api/perfil', async (req, res) => {
+  if (req.user.rol === 'admin') {
+    await run('UPDATE users SET nombre=?, telefono=?, wa=? WHERE id=?', txt(req.body.nombre, 100) || 'Lazos Garrahan', txt(req.body.telefono, 40), String(req.body.wa || '').replace(/\D/g, ''), req.user.id);
+    return res.json({ ok: true });
+  }
+  const [err, p] = leerPerfil(req.body);
+  if (err) return res.status(400).json({ error: err });
+  // la provincia define qué pacientes ve: la mantiene la coordinación
+  await run('UPDATE users SET nombre=?,apellido=?,centro_atencion=?,cobertura=?,especialidad=?,telefono=?,wa=? WHERE id=?',
+    p.nombre, p.apellido, p.centro_atencion, p.cobertura, p.especialidad, p.telefono, p.wa, req.user.id);
+  await audit(req, 'editar_perfil');
+  res.json({ ok: true });
+});
+// Médicos aprobados (para pedirles turnos)
+app.get('/api/medicos', async (req, res) => {
+  if (!req.esGarrahan) return res.status(403).json({ error: 'Solo Lazos Garrahan' });
+  const prov = txt(req.query.provincia, 50);
+  const ms = await all(`SELECT id,nombre,apellido,email,centro provincia,centro_atencion,cobertura,especialidad,telefono,wa FROM users
+    WHERE rol='provincial' AND activo=1 AND aprobado=1 AND (?='' OR centro=?) ORDER BY apellido,nombre`, prov, prov);
+  res.json(ms.map(m => ({ ...m, id: String(m.id) })));
+});
 app.get('/api/me', (req, res) => res.json({ ...req.user, esGarrahan: req.esGarrahan }));
 app.post('/api/logout', async (req, res) => { await audit(req, 'logout'); req.session.destroy(() => res.json({ ok: true })); });
 app.post('/api/password', async (req, res) => {
@@ -247,22 +331,14 @@ app.post('/api/password', async (req, res) => {
 
 // ---------------------------------------------------------------- Usuarios (admin)
 app.get('/api/usuarios', soloAdmin, async (req, res) =>
-  res.json(await all('SELECT id,nombre,email,rol,centro,activo,debe_cambiar,creado FROM users ORDER BY centro,nombre')));
-app.post('/api/usuarios', soloAdmin, async (req, res) => {
-  const nombre = txt(req.body.nombre, 150), email = txt(req.body.email, 200), rol = txt(req.body.rol, 20);
-  const centro = rol === 'provincial' ? txt(req.body.centro, 50) : GARRAHAN;
-  if (!nombre || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Nombre o email inválido' });
-  if (!ROLES.includes(rol)) return res.status(400).json({ error: 'Rol inválido' });
-  if (rol === 'provincial' && !JURISDICCIONES.includes(centro)) return res.status(400).json({ error: 'Seleccione la provincia / país' });
-  const temp = crypto.randomBytes(9).toString('base64url');
-  try {
-    await run('INSERT INTO users (nombre,email,password_hash,rol,centro) VALUES (?,?,?,?,?)', nombre, email, bcrypt.hashSync(temp, 12), rol, centro);
-  } catch (e) {
-    if (esDuplicado(e)) return res.status(400).json({ error: 'Ya existe un usuario con ese email' });
-    throw e;
-  }
-  await audit(req, 'crear_usuario', email);
-  res.json({ ok: true, password_temporal: temp });
+  res.json(await all(`SELECT id,nombre,apellido,email,rol,centro,centro provincia,centro_atencion,cobertura,especialidad,telefono,activo,aprobado,debe_cambiar,creado
+    FROM users ORDER BY (rol='admin') DESC, (aprobado=0 AND activo=1) DESC, centro, apellido, nombre`)));
+app.post('/api/usuarios/:id/aprobar', soloAdmin, async (req, res) => {
+  const id = Number(req.params.id) || 0;
+  const r = await run("UPDATE users SET aprobado=1, activo=1 WHERE id=? AND rol='provincial'", id);
+  if (!r.changes) return res.status(404).json({ error: 'Usuario no encontrado' });
+  await audit(req, 'aprobar_usuario', String(id));
+  res.json({ ok: true });
 });
 app.post('/api/usuarios/:id/reset', soloAdmin, async (req, res) => {
   const id = Number(req.params.id) || 0;
@@ -293,10 +369,11 @@ app.get('/api/pacientes', async (req, res) => {
     SELECT p.id,p.nombre,p.apellido,p.dni,p.fecha_nac,p.fecha_th,p.provincia,p.inmunosupresion,
       (SELECT MAX(fecha) FROM controles c WHERE c.patient_id=p.id) ultimo_control,
       (SELECT COUNT(*)::int FROM intercurrencias i WHERE i.patient_id=p.id AND i.estado='Abierta') intercurrencias_abiertas,
-      (SELECT COUNT(*)::int FROM turnos t WHERE t.patient_id=p.id AND t.estado IN ('Solicitado','Asignado')) turnos_pendientes
+      (SELECT COUNT(*)::int FROM turnos t WHERE t.patient_id=p.id AND t.estado IN ('Solicitado','Confirmado')) turnos_pendientes
     FROM patients p
-    WHERE (p.apellido ILIKE ? OR p.nombre ILIKE ? OR p.dni ILIKE ?) AND (?='' OR p.provincia=?)
-    ORDER BY p.apellido, p.nombre`, q, q, q, prov, prov);
+    WHERE (p.apellido ILIKE ? OR p.nombre ILIKE ? OR p.dni ILIKE ?)
+      AND (?='' OR p.provincia=? OR EXISTS (SELECT 1 FROM turnos t WHERE t.patient_id=p.id AND t.medico_id=?))
+    ORDER BY p.apellido, p.nombre`, q, q, q, prov, prov, req.esGarrahan ? 0 : req.user.id);
   rows.forEach(r => r.inmunosupresion = JSON.parse(r.inmunosupresion));
   res.json(rows);
 });
@@ -320,8 +397,7 @@ app.get('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const controles = await all('SELECT c.*, u.nombre cargado_por_nombre FROM controles c LEFT JOIN users u ON u.id=c.cargado_por WHERE patient_id=? ORDER BY fecha DESC, c.id DESC', pid);
   controles.forEach(c => { c.lab = JSON.parse(c.lab); c.eco = JSON.parse(c.eco); });
   const intercurrencias = await all('SELECT i.*, u.nombre cargado_por_nombre FROM intercurrencias i LEFT JOIN users u ON u.id=i.cargado_por WHERE patient_id=? ORDER BY fecha DESC, i.id DESC', pid);
-  const turnos = await all(`SELECT t.*, u.nombre solicitado_por_nombre, u.centro solicitado_por_centro, g.nombre gestionado_por_nombre FROM turnos t
-    LEFT JOIN users u ON u.id=t.solicitado_por LEFT JOIN users g ON g.id=t.gestionado_por WHERE patient_id=? ORDER BY t.creado DESC`, pid);
+  const turnos = await all(`${TURNOS_SQL} WHERE t.patient_id=? AND (?::int=0 OR t.medico_id=?) ORDER BY t.creado DESC`, pid, req.esGarrahan ? 0 : 1, req.user.id);
   await audit(req, 'ver_paciente', 'id=' + pid);
   res.json({ paciente: req.paciente, controles, intercurrencias, turnos });
 });
@@ -405,57 +481,43 @@ app.put('/api/pacientes/:pid/intercurrencias/:id', cargarPaciente, async (req, r
   res.json({ ok: true });
 });
 
-// ---------------------------------------------------------------- Turnos (solicitud simple; Garrahan asigna fecha)
+// ---------------------------------------------------------------- Turnos (Lazos pide turno a un médico de la red; el médico lo confirma)
 app.post('/api/pacientes/:pid/turnos', cargarPaciente, async (req, res) => {
-  await run('INSERT INTO turnos (patient_id,motivo,solicitado_por) VALUES (?,?,?)', req.paciente.id, txt(req.body.motivo, 2000), req.user.id);
-  await audit(req, 'solicitar_turno', 'paciente=' + req.paciente.id);
-  res.json({ ok: true });
+  if (!req.esGarrahan) return res.status(403).json({ error: 'Los turnos los pide Lazos Garrahan' });
+  const b = req.body;
+  if (!JURISDICCIONES.includes(b.provincia)) return res.status(400).json({ error: 'Elegí la provincia' });
+  if (!TIPOS_TURNO.includes(b.tipo)) return res.status(400).json({ error: 'Elegí para qué es el turno' });
+  if (!txt(b.pedido)) return res.status(400).json({ error: 'Indicá qué le pedimos' });
+  if (!txt(b.fecha_aprox)) return res.status(400).json({ error: 'Indicá la fecha aproximada' });
+  const m = await one("SELECT id,nombre,apellido,wa FROM users WHERE id=? AND rol='provincial' AND activo=1 AND aprobado=1 AND centro=?", Number(b.medico_id) || 0, b.provincia);
+  if (!m) return res.status(400).json({ error: 'Elegí un médico registrado de esa provincia' });
+  const r = await run(`INSERT INTO turnos (patient_id,provincia,medico_id,tipo,pedido,observaciones,fecha_aprox,motivo,solicitado_por)
+    VALUES (?,?,?,?,?,?,?,?,?) RETURNING id`, req.paciente.id, b.provincia, m.id, b.tipo, txt(b.pedido, 2000), txt(b.observaciones, 2000), txt(b.fecha_aprox, 80), '', req.user.id);
+  await audit(req, 'pedir_turno', `paciente=${req.paciente.id} medico=${m.id}`);
+  res.json({ ok: true, id: r.rows[0].id, medico: { nombre: m.nombre, apellido: m.apellido, wa: m.wa } });
 });
 app.get('/api/turnos', async (req, res) => {
   const estado = txt(req.query.estado, 20);
-  res.json(await all(`
-    SELECT t.*, p.nombre, p.apellido, p.dni, p.provincia, u.nombre solicitado_por_nombre, u.centro solicitado_por_centro, g.nombre gestionado_por_nombre
-    FROM turnos t JOIN patients p ON p.id=t.patient_id LEFT JOIN users u ON u.id=t.solicitado_por LEFT JOIN users g ON g.id=t.gestionado_por
-    WHERE (?='' OR t.estado=?) AND (?::int=1 OR p.provincia=?)
-    ORDER BY CASE t.estado WHEN 'Solicitado' THEN 0 WHEN 'Asignado' THEN 1 ELSE 2 END, COALESCE(t.fecha_asignada, t.creado)`,
-    estado, estado, req.esGarrahan ? 1 : 0, req.user.centro));
+  res.json(await all(`${TURNOS_SQL}
+    WHERE (?='' OR t.estado=?) AND (?::int=0 OR t.medico_id=?)
+    ORDER BY CASE t.estado WHEN 'Solicitado' THEN 0 WHEN 'Confirmado' THEN 1 ELSE 2 END, COALESCE(t.fecha_turno, t.creado)`,
+    estado, estado, req.esGarrahan ? 0 : 1, req.user.id));
 });
 app.put('/api/turnos/:id', async (req, res) => {
-  const t = await one('SELECT t.*, p.provincia FROM turnos t JOIN patients p ON p.id=t.patient_id WHERE t.id=?', Number(req.params.id) || 0);
-  if (!t || (!req.esGarrahan && t.provincia !== req.user.centro)) return res.status(404).json({ error: 'No encontrado' });
-  const estado = req.body.estado;
+  const t = await one('SELECT * FROM turnos WHERE id=?', Number(req.params.id) || 0);
+  if (!t || (!req.esGarrahan && t.medico_id !== req.user.id)) return res.status(404).json({ error: 'Turno no encontrado' });
+  const b = req.body, estado = b.estado;
   if (!ESTADOS_TURNO.includes(estado)) return res.status(400).json({ error: 'Estado inválido' });
-  // Provinciales solo pueden cancelar; asignar/realizar es del equipo Garrahan
-  if (!req.esGarrahan && estado !== 'Cancelado') return res.status(403).json({ error: 'Solo el equipo Garrahan asigna turnos' });
-  const fa = req.body.fecha_asignada ? txt(req.body.fecha_asignada, 16) : t.fecha_asignada;
-  if (estado === 'Asignado' && !(fa && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(fa))) return res.status(400).json({ error: 'Indique fecha (y hora) del turno' });
-  await run(`UPDATE turnos SET estado=?, fecha_asignada=?, respuesta=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`,
-    estado, fa || null, txt(req.body.respuesta, 2000) || t.respuesta, req.user.id, t.id);
+  if (estado === 'Confirmado') {
+    if (!fechaOk(b.fecha_turno)) return res.status(400).json({ error: 'Indicá la fecha del turno' });
+    if (!/^\d{2}:\d{2}$/.test(b.hora || '')) return res.status(400).json({ error: 'Indicá la hora' });
+    if (!txt(b.lugar)) return res.status(400).json({ error: 'Indicá el lugar de encuentro' });
+    await run(`UPDATE turnos SET estado='Confirmado', fecha_turno=?, hora=?, lugar=?, indicaciones=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`,
+      b.fecha_turno, b.hora, txt(b.lugar, 300), txt(b.indicaciones, 2000), req.user.id, t.id);
+  } else {
+    await run(`UPDATE turnos SET estado=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`, estado, req.user.id, t.id);
+  }
   await audit(req, 'turno_' + estado.toLowerCase(), 'id=' + t.id);
-  res.json({ ok: true });
-});
-
-// ---------------------------------------------------------------- Agenda de médicos referentes
-app.get('/api/agenda', async (req, res) =>
-  res.json((await all('SELECT * FROM agenda ORDER BY nombre')).map(a => ({ ...a, id: String(a.id) }))));
-app.post('/api/agenda', async (req, res) => {
-  const wa = String(req.body.wa || '').replace(/\D/g, '');
-  if (wa.length < 10 || wa.length > 15) return res.status(400).json({ error: 'Teléfono inválido' });
-  const prov = JURISDICCIONES.includes(req.body.provincia) ? req.body.provincia : '';
-  const r = await run(`INSERT INTO agenda (nombre,telefono,wa,provincia) VALUES (?,?,?,?)
-    ON CONFLICT (wa) DO UPDATE SET nombre=EXCLUDED.nombre, telefono=EXCLUDED.telefono, provincia=EXCLUDED.provincia RETURNING id`,
-    txt(req.body.nombre, 150) || 'Sin nombre', txt(req.body.telefono, 40), wa, prov);
-  await audit(req, 'agenda_guardar', wa);
-  res.json({ ok: true, id: String(r.rows[0].id) });
-});
-app.delete('/api/agenda/:id', async (req, res) => {
-  await run('DELETE FROM agenda WHERE id=?', Number(req.params.id) || 0);
-  await audit(req, 'agenda_borrar', String(req.params.id));
-  res.json({ ok: true });
-});
-app.post('/api/pacientes/:pid/referente', cargarPaciente, async (req, res) => {
-  const wa = String(req.body.wa || '').replace(/\D/g, '');
-  if (wa) await run('UPDATE patients SET referente_tel=? WHERE id=?', wa, req.paciente.id);
   res.json({ ok: true });
 });
 

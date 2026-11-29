@@ -16,8 +16,6 @@ app, n = re.subn(r"async function api\(method, url, body\) \{.*?\n\}\nfunction t
 function toast''', app, flags=re.S); assert n == 1
 app = app.replace("location.hash", "R.hash").replace("history.replaceState(null, '', ", "R.replace(")
 rep("window.addEventListener('hashchange', router);", "")
-rep("""    link('#/password', 'Mi contraseña') + `<button id="salir">Salir</button>` +""", "")
-rep("""  $('#salir').onclick = async () => { await api('POST', '/logout').catch(() => {}); ME = null; R.hash = '#/login'; };\n""", "")
 rep("    try { ME = await api('GET', '/me'); } catch (e) { return; }",
     "    try { ME = await api('GET', '/me'); } catch (e) { $('#app').innerHTML = `<div class=\"error\">${esc(e.message)}</div>`; return; }")
 rep("¿Eliminar este control? Quedará registrado en la auditoría.", "¿Eliminar este control? No se puede deshacer.")
