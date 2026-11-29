@@ -40,6 +40,7 @@ html = f'''<!DOCTYPE html>
   <div class="brand"><img class="logo-barra" src="{logo}" alt=""><div class="brand-txt"><b>Lazos - Trasplante hepático</b><span>Hospital Juan P. Garrahan</span></div></div>
   <nav id="nav"></nav>
 </header>
+<div id="banner"></div>
 <main id="app"><p class="muted">Cargando…</p></main>
 <p class="pie">Los datos se guardan en esta página de Claude y solo los ven las personas con quienes la compartas como colaboradoras.</p>
 <div id="modal" class="modal hidden"><div class="modal-box"><div id="modal-body"></div></div></div>

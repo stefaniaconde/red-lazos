@@ -141,3 +141,6 @@ body.portada .login .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); 
 .logo-portada img { display: block; width: clamp(150px, 40vw, 190px); height: auto; }
 .logo-barra { height: 40px; width: auto; background: #fff; border-radius: 8px; padding: 3px 5px; flex: none; }
 @media (max-width: 600px) { nav .usuario { display: none; } .brand-txt b { font-size: 1rem; } }
+.simulando { background: #fff4d6; color: #5a4300; padding: .55rem 1.2rem; text-align: center; font-size: .92rem; border-bottom: 1px solid #ecd9a0; }
+.simulando .btn { margin-left: .6rem; }
+.simular { max-width: 1200px; margin: 0 auto; padding: .7rem 1.2rem 0; text-align: right; }

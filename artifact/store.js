@@ -10,7 +10,7 @@ const STORE = (() => {
   const LAB_CAMPOS = ['peso', 'talla', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas', 'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
   const ECO_CAMPOS = ['arteria_hepatica', 'vena_porta', 'vsh', 'via_biliar', 'liquido_libre', 'bazo'];
 
-  let db = null, user = null, me = null, listo = null;
+  let db = null, user = null, me = null, yo = null, listo = null;
   const err = (status, error) => { const e = new Error(error); e.status = status; throw e; };
   const ahora = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
   const hoyISO = () => new Date().toISOString().slice(0, 10);
@@ -27,6 +27,7 @@ const STORE = (() => {
       try { perfil = user ? await user.me() : null; } catch (e) { /* sin perfil */ }
       me = { id: perfil && perfil.id || 'yo', nombre: 'Lazos Garrahan', email: '', rol: 'admin', centro: CAT.GARRAHAN,
         activo: 1, debe_cambiar: 0, esGarrahan: true, elegirOrigen: true, editaTodo: true, cargaMedicos: true, sinCuenta: true };
+      yo = me;
       // los contactos de la agenda anterior pasan a "Médicos"
       try {
         const viejos = (await db.collection('agenda').get()).docs;
@@ -97,7 +98,12 @@ const STORE = (() => {
     const mismos = await deUno('pacientes', 'dni', dni);
     if (mismos.some(p => p.id !== salvoId)) err(400, 'Ya existe un paciente con ese DNI');
   }
-  async function getP(pid) { const p = await leer('pacientes', pid); if (!p) err(404, 'Paciente no encontrado'); return p; }
+  async function getP(pid) {
+    const p = await leer('pacientes', pid); if (!p) err(404, 'Paciente no encontrado');
+    if (me.rol === 'provincial' && p.provincia !== me.centro && !(await deUno('turnos', 'patient_id', p.id)).some(t => t.medico_id === me.medico_id))
+      err(404, 'Paciente no encontrado');
+    return p;
+  }
   const conMedico = (t, ms) => {
     const md = ms.find(x => x.id === t.medico_id) || {};
     return Object.assign(t, { medico_nombre: [md.nombre, md.apellido].filter(Boolean).join(' ') || t.medico_nombre || '', medico_centro: md.centro_atencion || '', medico_wa: md.wa || '' });
@@ -109,21 +115,33 @@ const STORE = (() => {
     if (path === '/catalogos') return CAT;
     await iniciar();
     if (path === '/me') return me;
+    if (path === '/simular') {
+      if (!b.medico_id) { me = yo; return { ok: true }; }
+      const md = await leer('medicos', b.medico_id); if (!md) err(404, 'Médico no encontrado');
+      if (!CAT.JURISDICCIONES.includes(md.provincia)) err(400, 'Ese médico no tiene provincia cargada: editalo en “Médicos”');
+      me = { id: 'medico-' + md.id, medico_id: md.id, nombre: [md.nombre, md.apellido].filter(Boolean).join(' '), rol: 'provincial', centro: md.provincia,
+        activo: 1, debe_cambiar: 0, esGarrahan: false, sinCuenta: true, simulando: true };
+      return { ok: true };
+    }
+    const prov = me.rol === 'provincial';
+    if (prov && (path === '/medicos' || path.startsWith('/medicos/'))) err(403, 'Solo Lazos Garrahan');
     if (['/login', '/logout', '/password'].includes(path) || path.startsWith('/usuarios') || path === '/auditoria')
       err(400, 'En esta versión se entra con la cuenta de Claude; no hay usuarios ni contraseñas propias.');
 
     if (path === '/pacientes' && method === 'GET') {
       const t = (q.get('q') || '').toLowerCase();
       const [ps, cs, is, ts] = await Promise.all([lista('pacientes'), lista('controles'), lista('intercurrencias'), lista('turnos')]);
-      return ps.filter(p => (p.apellido + ' ' + p.nombre + ' ' + p.dni).toLowerCase().includes(t))
+      return ps.filter(p => !prov || p.provincia === me.centro || ts.some(x => x.patient_id === p.id && x.medico_id === me.medico_id))
+        .filter(p => (p.apellido + ' ' + p.nombre + ' ' + p.dni).toLowerCase().includes(t))
         .sort((a, b) => (a.apellido + ' ' + a.nombre).localeCompare(b.apellido + ' ' + b.nombre, 'es'))
         .map(p => Object.assign({}, p, {
           ultimo_control: cs.filter(c => c.patient_id === p.id).map(c => c.fecha).sort().pop() || null,
           intercurrencias_abiertas: is.filter(i => i.patient_id === p.id && i.estado === 'Abierta').length,
-          turnos_pendientes: ts.filter(x => x.patient_id === p.id && ['Solicitado', 'Confirmado'].includes(x.estado)).length
+          turnos_pendientes: ts.filter(x => x.patient_id === p.id && (!prov || x.medico_id === me.medico_id) && ['Solicitado', 'Confirmado'].includes(x.estado)).length
         }));
     }
     if (path === '/pacientes' && method === 'POST') {
+      if (prov) b.provincia = me.centro;
       const p = validarPaciente(b); await dniLibre(p.dni);
       const id = await nuevo('pacientes', Object.assign(p, { creado_por: me.id, creado: ahora() }));
       return { ok: true, id };
@@ -131,6 +149,7 @@ const STORE = (() => {
     if ((m = path.match(/^\/pacientes\/([\w-]+)$/))) {
       const p = await getP(m[1]);
       if (method === 'PUT') {
+        if (prov) b.provincia = p.provincia;
         const n = validarPaciente(b); await dniLibre(n.dni, p.id);
         await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
         return { ok: true };
@@ -142,9 +161,10 @@ const STORE = (() => {
         paciente: p,
         controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
         intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
-        turnos: turnos.sort((a, b) => b.creado.localeCompare(a.creado)).map(t => conMedico(Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni }), medicos))
+        turnos: turnos.filter(t => !prov || t.medico_id === me.medico_id).sort((a, b) => b.creado.localeCompare(a.creado)).map(t => conMedico(Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni }), medicos))
       };
     }
+    if (prov) { b.origen = 'Provincia'; b.centro = me.centro; }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles$/))) {
       const p = await getP(m[1]); const c = leerControl(b);
       await nuevo('controles', Object.assign(c, { patient_id: p.id, cargado_por: me.id, creado: ahora() }));
@@ -153,6 +173,7 @@ const STORE = (() => {
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles\/([\w-]+)$/))) {
       const p = await getP(m[1]); const c = await leer('controles', m[2]);
       if (!c || c.patient_id !== p.id) err(404, 'Control no encontrado');
+      if (prov && c.cargado_por !== me.id) err(403, 'Solo quien cargó el control puede modificarlo');
       if (method === 'DELETE') { await borrar('controles', c.id); return { ok: true }; }
       const n = leerControl(b);
       await guardar('controles', c.id, Object.assign(n, { patient_id: p.id, cargado_por: c.cargado_por, creado: c.creado, actualizado: ahora() }));
@@ -178,6 +199,7 @@ const STORE = (() => {
       return { ok: true };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/turnos$/))) {
+      if (prov) err(403, 'Los turnos los pide Lazos Garrahan');
       const p = await getP(m[1]);
       if (!CAT.JURISDICCIONES.includes(b.provincia)) err(400, 'Elegí la provincia');
       if (!['Seguimiento', 'Control por intercurrencia'].includes(b.tipo)) err(400, 'Elegí para qué es el turno');
@@ -203,12 +225,12 @@ const STORE = (() => {
       const [ts, ps, ms] = await Promise.all([lista('turnos'), lista('pacientes'), lista('medicos')]);
       const pm = Object.fromEntries(ps.map(p => [p.id, p]));
       const ord = { Solicitado: 0, Confirmado: 1 };
-      return ts.filter(t => pm[t.patient_id] && (!est || t.estado === est))
+      return ts.filter(t => pm[t.patient_id] && (!est || t.estado === est) && (!prov || t.medico_id === me.medico_id))
         .map(t => conMedico(Object.assign({}, t, { nombre: pm[t.patient_id].nombre, apellido: pm[t.patient_id].apellido, dni: pm[t.patient_id].dni }), ms))
         .sort((a, b) => ((ord[a.estado] ?? 2) - (ord[b.estado] ?? 2)) || String(a.fecha_turno || a.creado).localeCompare(String(b.fecha_turno || b.creado)));
     }
     if ((m = path.match(/^\/turnos\/([\w-]+)$/))) {
-      const t = await leer('turnos', m[1]); if (!t) err(404, 'Turno no encontrado');
+      const t = await leer('turnos', m[1]); if (!t || (prov && t.medico_id !== me.medico_id)) err(404, 'Turno no encontrado');
       if (!CAT.ESTADOS_TURNO.includes(b.estado)) err(400, 'Estado inválido');
       if (b.estado === 'Confirmado') {
         if (!fechaOk(b.fecha_turno)) err(400, 'Indicá la fecha del turno');

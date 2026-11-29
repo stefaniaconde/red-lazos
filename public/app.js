@@ -91,6 +91,24 @@ function renderNav() {
     (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil') + `<button id="salir">Salir</button>`) +
     `<span class="usuario">${esc(ME.nombre)}${ME.esGarrahan ? '' : ' · ' + esc(ME.centro)}</span>`;
   if ($('#salir')) $('#salir').onclick = async () => { await api('POST', '/logout').catch(() => {}); ME = null; location.hash = '#/login'; };
+  const banner = $('#banner');
+  if (banner) {
+    banner.innerHTML = !ME.sinCuenta ? '' : ME.simulando
+      ? `<div class="simulando">Estás viendo la app como <b>${esc(ME.nombre)}</b> (${esc(ME.centro)}), igual que la va a ver ese médico. <button class="btn chico" id="sim-salir">Volver a Lazos Garrahan</button></div>`
+      : `<div class="simular"><button class="btn chico sec" id="sim-entrar">Ver como médico de provincia</button></div>`;
+    if ($('#sim-salir')) $('#sim-salir').onclick = async () => { await api('POST', '/simular', {}); ME = await api('GET', '/me'); location.hash = '#/pacientes'; router(); };
+    if ($('#sim-entrar')) $('#sim-entrar').onclick = async () => {
+      const ms = await api('GET', '/medicos');
+      if (!ms.length) return modal(`<h2>Ver como médico de provincia</h2><p>Primero cargá algún médico en “Médicos”.</p><div class="acciones mt"><button class="btn" data-cerrar>Entendido</button></div>`);
+      modal(`<h2>Ver como médico de provincia</h2><p class="muted">La app se va a ver igual que para ese médico: solo los pacientes de su provincia y los turnos que le pidieron.</p>
+        <form id="fm"><label>Médico/a</label><select name="medico_id" required>${ms.map(m => `<option value="${esc(m.id)}">${esc(nombreMedico(m))} · ${esc(m.provincia || 'sin provincia')}</option>`).join('')}</select>
+        <div class="acciones mt"><button class="btn" type="submit">Ver la app como este médico</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+      $('#fm').onsubmit = async e => {
+        e.preventDefault();
+        try { await api('POST', '/simular', formData(e.target)); ME = await api('GET', '/me'); cerrarModal(); location.hash = '#/pacientes'; router(); } catch (err) { mostrarError(e.target, err); }
+      };
+    };
+  }
 }
 
 const rutas = [
@@ -276,6 +294,7 @@ async function vistaPaciente(id, tab) {
         <div><span>Médico/a referente</span>${esc(p.medico_referente) || '—'}</div>
         <div><span>Contacto</span>${esc(p.contacto) || '—'}</div>
         <div><span>Inmunosupresión actual</span>${isTexto(p.inmunosupresion).map(esc).join('<br>') || '—'}</div>
+        <div><span>Último control en provincia</span>${(() => { const u = controles.find(c => c.origen === 'Provincia'); return u ? `<b>${fmt(u.fecha)}</b> · ${esc(u.centro)} <span class="muted">(${u.fecha === hoy() ? "hoy" : "hace " + edad(u.fecha, hoy())})</span>` : 'Sin controles en provincia'; })()}</div>
       </div>
     </div>
     <div class="tabs">
