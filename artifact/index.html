@@ -381,7 +381,12 @@ function edad(desde, hasta) {
   return anios ? `${anios} a${m ? ' ' + m + ' m' : ''}` : `${m} m`;
 }
 
-let ME = null, CAT = null;
+let ME = null, CAT = null, AVISO = null;
+// Número de WhatsApp de la coordinación de Red Lazos (formato internacional, sin + ni espacios)
+const WPP_LAZOS = '5491144191242';
+const linkWpp = (p, c) => 'https://wa.me/' + WPP_LAZOS + '?text=' + encodeURIComponent(
+  `Red Lazos: se cargó un control nuevo de ${p.apellido}, ${p.nombre} (control del ${fmt(c.fecha)}, ${c.centro}). Revisalo en la app.`);
+const botonWpp = (p, c, chico) => `<a class="btn verde${chico ? ' chico' : ''} noprint" href="${esc(linkWpp(p, c))}" target="_blank" rel="noopener">Avisar a Lazos por WhatsApp</a>`;
 async function api(method, url, body) {
   try { return JSON.parse(JSON.stringify(await STORE.handle(method, url, body ? JSON.parse(JSON.stringify(body)) : {}))); }
   catch (e) { throw e instanceof Error ? e : new Error('Error'); }
@@ -522,20 +527,19 @@ async function vistaPacientes() {
   const cargar = async () => {
     const qs = new URLSearchParams({ q: $('#q').value });
     const ps = await api('GET', '/pacientes?' + qs);
-    const inter = ps.reduce((s, p) => s + p.intercurrencias_abiertas, 0), turnos = ps.reduce((s, p) => s + p.turnos_pendientes, 0);
+    const turnos = ps.reduce((s, p) => s + p.turnos_pendientes, 0);
     const sin6m = ps.filter(p => !p.ultimo_control || (Date.now() - new Date(p.ultimo_control)) > 182 * 864e5).length;
     $('#stats').innerHTML = `<div class="stat"><b>${ps.length}</b>Pacientes</div>
-      <div class="stat"><b>${inter}</b>Intercurrencias abiertas</div>
       <div class="stat"><b>${turnos}</b>Turnos pendientes</div>
       <div class="stat"><b>${sin6m}</b>Sin control en 6 meses</div>`;
     $('#lista').innerHTML = !ps.length ? '<div class="card muted">No hay pacientes cargados.</div>' : `
-      <div class="tabla-scroll"><table><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Fecha TH</th><th>Tiempo post-TH</th><th>Seguimiento</th><th>Inmunosupresión</th><th>Último control</th><th>Alertas</th></tr></thead><tbody>
+      <div class="tabla-scroll"><table><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Fecha TH</th><th>Tiempo post-TH</th><th>Seguimiento</th><th>Inmunosupresión</th><th>Último control</th><th>Turnos</th></tr></thead><tbody>
       ${ps.map(p => `<tr class="clic" data-id="${p.id}">
         <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}</td><td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
         <td>${fmt(p.fecha_th)}</td><td class="nw">${edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
         <td>${isTexto(p.inmunosupresion).map(esc).join('<br>')}</td>
         <td>${p.ultimo_control ? fmt(p.ultimo_control) : '<span class="muted">—</span>'}</td>
-        <td>${p.intercurrencias_abiertas ? `<span class="badge b-urgente">${p.intercurrencias_abiertas} intercurrencia(s)</span>` : ''} ${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</td>
+        <td>${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</td>
       </tr>`).join('')}</tbody></table></div>`;
     document.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => R.hash = '#/paciente/' + tr.dataset.id);
   };
@@ -594,8 +598,7 @@ async function vistaFormPaciente(id) {
 // ============================================================ Ficha del paciente
 async function vistaPaciente(id, tab) {
   tab = tab || 'evolucion';
-  const { paciente: p, controles, intercurrencias, turnos } = await api('GET', '/pacientes/' + id);
-  const abiertas = intercurrencias.filter(i => i.estado === 'Abierta').length;
+  const { paciente: p, controles, turnos } = await api('GET', '/pacientes/' + id);
   const pend = turnos.filter(t => ['Solicitado', 'Asignado'].includes(t.estado)).length;
   $('#app').innerHTML = `
     <div class="card">
@@ -603,7 +606,6 @@ async function vistaPaciente(id, tab) {
         <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span></div>
         <div class="acciones">
           <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
-          <button class="btn sec" id="b-inter">+ Intercurrencia</button>
           <button class="btn sec" id="b-turno">Solicitar turno</button>
           <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>
           <button class="btn sec" id="b-print">Imprimir</button>
@@ -618,13 +620,12 @@ async function vistaPaciente(id, tab) {
       </div>
     </div>
     <div class="tabs">
-      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['intercurrencias', `Intercurrencias (${abiertas} abiertas)`], ['turnos', `Turnos (${pend} pendientes)`]]
+      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['turnos', `Turnos (${pend} pendientes)`]]
         .map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'activo' : ''}">${t}</button>`).join('')}
     </div>
     <div id="panel"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => R.replace('#/paciente/' + id + '/' + b.dataset.tab) || vistaPaciente(id, b.dataset.tab));
   $('#b-print').onclick = () => window.print();
-  $('#b-inter').onclick = () => modalIntercurrencia(id);
   $('#b-turno').onclick = () => modalTurno(id);
 
   const panel = $('#panel');
@@ -632,24 +633,20 @@ async function vistaPaciente(id, tab) {
   if (tab === 'controles') {
     panel.innerHTML = controles.length ? controles.map(c => `<div class="item">
       <div class="fila"><div><b>${fmt(c.fecha)}</b> ${badge(c.origen === 'Garrahan' ? 'Garrahan' : 'Provincia')} <span class="muted">${esc(c.centro)} · cargó ${esc(c.cargado_por_nombre)}</span></div>
-      ${(c.cargado_por === ME.id || ME.rol === 'admin' || ME.editaTodo) ? `<div class="acciones noprint"><a class="btn chico sec" href="#/paciente/${id}/control/${c.id}">Editar</a><button class="btn chico peligro" data-del="${c.id}">Eliminar</button></div>` : ''}</div>
+      ${(c.cargado_por === ME.id || ME.rol === 'admin' || ME.editaTodo) ? `<div class="acciones noprint">${c.origen === 'Provincia' ? botonWpp(p, c, true) : ''}<a class="btn chico sec" href="#/paciente/${id}/control/${c.id}">Editar</a><button class="btn chico peligro" data-del="${c.id}">Eliminar</button></div>` : ''}</div>
       ${detalleControl(c)}</div>`).join('') : '<div class="card muted">Sin controles cargados.</div>';
     panel.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!await confirmar('¿Eliminar este control? No se puede deshacer.')) return;
       try { await api('DELETE', `/pacientes/${id}/controles/${b.dataset.del}`); toast('Control eliminado'); vistaPaciente(id, 'controles'); } catch (e) { alert(e.message); }
     });
   }
-  if (tab === 'intercurrencias') {
-    panel.innerHTML = intercurrencias.length ? intercurrencias.map(i => `<div class="item">
-      <div class="fila"><div><b>${fmt(i.fecha)}</b> · ${esc(i.tipo)} ${badge(i.estado)} ${badge(i.origen)} <span class="muted">${esc(i.centro)} · ${esc(i.cargado_por_nombre)}</span></div>
-      <button class="btn chico sec noprint" data-upd="${i.id}">Actualizar</button></div>
-      <pre>${esc(i.descripcion)}</pre>
-      ${i.conducta ? `<div class="mt"><span class="muted">Conducta / evolución:</span><pre>${esc(i.conducta)}</pre></div>` : ''}
-      ${i.resuelta_fecha ? `<div class="muted mt">Resuelta el ${fmt(i.resuelta_fecha)}</div>` : ''}</div>`).join('') : '<div class="card muted">Sin intercurrencias registradas.</div>';
-    panel.querySelectorAll('[data-upd]').forEach(b => b.onclick = () => modalActualizarInter(id, intercurrencias.find(i => i.id == b.dataset.upd)));
-  }
   if (tab === 'turnos') panel.innerHTML = tablaTurnos(turnos, false);
   if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'));
+  if (AVISO) {
+    const c = AVISO; AVISO = null;
+    modal(`<h2>Control guardado</h2><p>Avisale al equipo de Lazos que cargaste este control:</p>
+      <div class="acciones mt">${botonWpp(p, c)}<button class="btn sec" data-cerrar>Ahora no</button></div>`);
+  }
 }
 
 function detalleControl(c) {
@@ -746,34 +743,10 @@ async function vistaFormControl(id, cid) {
     }
     try {
       await api(c ? 'PUT' : 'POST', `/pacientes/${id}/controles` + (c ? '/' + c.id : ''), d);
+      const origenFinal = d.origen || (ME.esGarrahan ? 'Garrahan' : 'Provincia');
+      if (!c && origenFinal === 'Provincia') AVISO = { fecha: d.fecha, centro: d.centro || ME.centro };
       toast('Control guardado'); R.hash = '#/paciente/' + id + (c ? '/controles' : '');
     }
-    catch (err) { mostrarError(e.target, err); }
-  };
-}
-
-// ============================================================ Intercurrencias
-function modalIntercurrencia(id) {
-  modal(`<h2>Nueva intercurrencia</h2><form id="fm">
-    <div class="grid"><div><label>Fecha *</label><input type="date" name="fecha" required max="${hoy()}" value="${hoy()}"></div>
-    <div><label>Tipo *</label><select name="tipo" required>${opciones(CAT.TIPOS_INTERCURRENCIA)}</select></div></div>
-    <div class="mt"><label>Descripción *</label><textarea name="descripcion" required placeholder="Cuadro clínico, laboratorio relevante…"></textarea></div>
-    <div class="mt"><label>Conducta inicial</label><textarea name="conducta"></textarea></div>
-    <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
-  $('#fm').onsubmit = async e => {
-    e.preventDefault();
-    try { await api('POST', `/pacientes/${id}/intercurrencias`, formData(e.target)); cerrarModal(); toast('Intercurrencia registrada'); vistaPaciente(id, 'intercurrencias'); }
-    catch (err) { mostrarError(e.target, err); }
-  };
-}
-function modalActualizarInter(id, i) {
-  modal(`<h2>Actualizar intercurrencia</h2><p class="muted">${fmt(i.fecha)} · ${esc(i.tipo)}</p><form id="fm">
-    <div><label>Agregar evolución / conducta (queda firmada con su nombre y centro)</label><textarea name="conducta_agregada"></textarea></div>
-    <div class="mt"><label>Estado</label><select name="estado">${opciones(['Abierta', 'Resuelta'], i.estado)}</select></div>
-    <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
-  $('#fm').onsubmit = async e => {
-    e.preventDefault();
-    try { await api('PUT', `/pacientes/${id}/intercurrencias/${i.id}`, formData(e.target)); cerrarModal(); toast('Actualizada'); vistaPaciente(id, 'intercurrencias'); }
     catch (err) { mostrarError(e.target, err); }
   };
 }

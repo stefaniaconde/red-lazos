@@ -24,8 +24,8 @@ ciclosporina, micofenolato, everolimus, sirolimus, corticoides, otro; con la dos
   No evaluado**, tamaño del bazo en cm y un texto libre para describir lo anormal.
 - Pestaña **Evolución**: tabla con todos los controles uno al lado del otro (Garrahan en azul, provincia en verde) e impresión.
 
-**Intercurrencias:** tipo, descripción y conducta. Pueden seguir abiertas y se van agregando evoluciones, que quedan firmadas
-con nombre y centro, hasta que se marcan como resueltas.
+**Aviso por WhatsApp:** al guardar un control de provincia aparece el botón "Avisar a Lazos por WhatsApp", que abre
+WhatsApp con el mensaje listo para el número de la coordinación (se cambia en `WPP_LAZOS`, en `public/app.js`).
 
 **Turnos:** el médico provincial toca "Solicitar turno" (con un comentario opcional) y el
 equipo Garrahan lo asigna con fecha, hora e indicaciones. El provincial ve la respuesta en la ficha del paciente.
