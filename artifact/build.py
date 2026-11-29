@@ -37,7 +37,7 @@ html = f'''<!DOCTYPE html>
 </head>
 <body>
 <header id="topbar" class="topbar hidden">
-  <div class="brand"><img class="logo-barra" src="{logo}" alt=""> Lazos - Trasplante hepático <small>Hospital Juan P. Garrahan</small></div>
+  <div class="brand"><img class="logo-barra" src="{logo}" alt=""><div class="brand-txt"><b>Lazos - Trasplante hepático</b><span>Hospital Juan P. Garrahan</span></div></div>
   <nav id="nav"></nav>
 </header>
 <main id="app"><p class="muted">Cargando…</p></main>

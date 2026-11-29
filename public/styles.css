@@ -14,13 +14,15 @@ h3 { font-size: 1rem; margin: 0 0 .5rem; color: var(--azul-osc); }
 .muted { color: var(--gris); font-size: .9em; }
 
 .topbar { background: var(--marino); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: .6rem 1.2rem; flex-wrap: wrap; gap: .5rem; }
-.brand { font-weight: 700; font-size: 1.1rem; }
-.brand small { font-weight: 400; opacity: .8; margin-left: .5rem; font-size: .8rem; }
+.brand { display: flex; align-items: center; gap: .65rem; }
+.brand-txt { display: flex; flex-direction: column; line-height: 1.2; }
+.brand-txt b { font-size: 1.08rem; font-weight: 700; }
+.brand-txt span { font-size: .8rem; opacity: .8; }
 .logo { display: inline-block; background: #fff; color: var(--azul); border-radius: 50%; width: 1.6rem; height: 1.6rem; text-align: center; line-height: 1.6rem; margin-right: .3rem; }
 nav { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center; }
 nav a, nav button { color: #fff; text-decoration: none; padding: .35rem .7rem; border-radius: 6px; background: transparent; border: 0; font: inherit; cursor: pointer; }
 nav a:hover, nav button:hover, nav a.activo { background: rgba(255,255,255,.18); }
-nav .usuario { font-size: .85rem; opacity: .85; margin-left: .5rem; }
+nav .usuario { font-size: .85rem; opacity: .75; margin-left: .6rem; padding-left: .8rem; border-left: 1px solid rgba(255,255,255,.3); }
 
 main { max-width: 1200px; margin: 0 auto; padding: 1.2rem; }
 .card { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
@@ -137,4 +139,5 @@ body.portada .login { margin-top: 0; }
 body.portada .login .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
 .logo-portada { display: inline-block; background: #fff; border-radius: 20px; padding: 14px 18px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .logo-portada img { display: block; width: clamp(150px, 40vw, 190px); height: auto; }
-.logo-barra { height: 34px; width: auto; background: #fff; border-radius: 8px; padding: 3px 5px; vertical-align: middle; margin-right: .45rem; }
+.logo-barra { height: 40px; width: auto; background: #fff; border-radius: 8px; padding: 3px 5px; flex: none; }
+@media (max-width: 600px) { nav .usuario { display: none; } .brand-txt b { font-size: 1rem; } }

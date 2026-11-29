@@ -89,7 +89,7 @@ function renderNav() {
     (ME.esGarrahan ? link('#/medicos', 'Médicos') : '') +
     (ME.rol === 'admin' && !ME.sinCuenta ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
     (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil') + `<button id="salir">Salir</button>`) +
-    `<span class="usuario">${esc(ME.nombre)} · ${esc(ME.centro)}</span>`;
+    `<span class="usuario">${esc(ME.nombre)}${ME.esGarrahan ? '' : ' · ' + esc(ME.centro)}</span>`;
   if ($('#salir')) $('#salir').onclick = async () => { await api('POST', '/logout').catch(() => {}); ME = null; location.hash = '#/login'; };
 }
 
