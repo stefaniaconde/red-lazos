@@ -337,7 +337,6 @@ document.addEventListener('click', e => {
 });
 const _aviso = m => toast(m);
 window.alert = _aviso;
-window.confirm = () => true;
 
 'use strict';
 // ============================================================ Utilidades
@@ -374,6 +373,14 @@ async function api(method, url, body) {
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 3000); }
 function modal(html) { $('#modal-body').innerHTML = html; $('#modal').classList.remove('hidden'); }
+// Confirmación propia (sirve también donde el navegador bloquea confirm())
+function confirmar(msg) {
+  return new Promise(res => {
+    modal(`<h2>¿Confirmás?</h2><p>${esc(msg)}</p><div class="acciones mt"><button class="btn peligro" id="si">Sí</button><button class="btn sec" id="no">No</button></div>`);
+    $('#si').onclick = () => { cerrarModal(); res(true); };
+    $('#no').onclick = () => { cerrarModal(); res(false); };
+  });
+}
 function cerrarModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-cerrar]')) cerrarModal(); });
 const formData = f => Object.fromEntries(new FormData(f).entries());
@@ -415,9 +422,9 @@ const rutas = [
   [/^#\/password$/, vistaPassword],
   [/^#\/pacientes$/, vistaPacientes],
   [/^#\/paciente\/nuevo$/, () => vistaFormPaciente(null)],
-  [/^#\/paciente\/(\d+)\/editar$/, m => vistaFormPaciente(m[1])],
-  [/^#\/paciente\/(\d+)\/control$/, m => vistaFormControl(m[1])],
-  [/^#\/paciente\/(\d+)(?:\/(\w+))?$/, m => vistaPaciente(m[1], m[2])],
+  [/^#\/paciente\/([\w-]+)\/editar$/, m => vistaFormPaciente(m[1])],
+  [/^#\/paciente\/([\w-]+)\/control(?:\/([\w-]+))?$/, m => vistaFormControl(m[1], m[2])],
+  [/^#\/paciente\/([\w-]+)(?:\/(\w+))?$/, m => vistaPaciente(m[1], m[2])],
   [/^#\/turnos$/, vistaTurnos],
   [/^#\/usuarios$/, vistaUsuarios],
   [/^#\/auditoria$/, vistaAuditoria]
@@ -616,10 +623,10 @@ async function vistaPaciente(id, tab) {
   if (tab === 'controles') {
     panel.innerHTML = controles.length ? controles.map(c => `<div class="item">
       <div class="fila"><div><b>${fmt(c.fecha)}</b> ${badge(c.origen === 'Garrahan' ? 'Garrahan' : 'Provincia')} <span class="muted">${esc(c.centro)} · cargó ${esc(c.cargado_por_nombre)}</span></div>
-      ${(c.cargado_por === ME.id || ME.rol === 'admin') ? `<button class="btn chico peligro noprint" data-del="${c.id}">Eliminar</button>` : ''}</div>
+      ${(c.cargado_por === ME.id || ME.rol === 'admin' || ME.editaTodo) ? `<div class="acciones noprint"><a class="btn chico sec" href="#/paciente/${id}/control/${c.id}">Editar</a><button class="btn chico peligro" data-del="${c.id}">Eliminar</button></div>` : ''}</div>
       ${detalleControl(c)}</div>`).join('') : '<div class="card muted">Sin controles cargados.</div>';
     panel.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-      if (!confirm('¿Eliminar este control? Quedará registrado en la auditoría.')) return;
+      if (!await confirmar('¿Eliminar este control? Quedará registrado en la auditoría.')) return;
       try { await api('DELETE', `/pacientes/${id}/controles/${b.dataset.del}`); toast('Control eliminado'); vistaPaciente(id, 'controles'); } catch (e) { alert(e.message); }
     });
   }
@@ -675,14 +682,22 @@ function tablaEvolucion(controles) {
 }
 
 // ============================================================ Nuevo control
-async function vistaFormControl(id) {
-  const { paciente: p } = await api('GET', '/pacientes/' + id);
-  const origen = ME.esGarrahan ? 'Garrahan' : 'Provincia';
+async function vistaFormControl(id, cid) {
+  const datos = await api('GET', '/pacientes/' + id), p = datos.paciente;
+  const c = cid ? datos.controles.find(x => String(x.id) === String(cid)) : null;
+  if (cid && !c) throw new Error('Control no encontrado');
+  const origen = c ? c.origen : (ME.esGarrahan ? 'Garrahan' : 'Provincia');
+  const lugarOrigen = ME.elegirOrigen ? `
+      <fieldset class="grupo"><legend>¿De dónde son estos datos?</legend><div class="grid">
+        <div><label>Origen *</label><select name="origen" id="origen">${opciones(['Garrahan', 'Provincia'], origen)}</select></div>
+        <div id="c-prov"><label>Provincia / país</label><select name="centro">${opciones(CAT.JURISDICCIONES, c && c.origen === 'Provincia' ? c.centro : p.provincia)}</select></div>
+      </div></fieldset>`
+    : `<p>Origen del control: ${badge(origen)} <span class="muted">${esc(c ? c.centro : ME.centro)}${c ? '' : ' (se asigna automáticamente según su usuario)'}</span></p>`;
   $('#app').innerHTML = `
-    <h1>Nuevo control — ${esc(p.apellido)}, ${esc(p.nombre)}</h1>
-    <p>Origen del control: ${badge(origen)} <span class="muted">${esc(ME.centro)} (se asigna automáticamente según su usuario)</span></p>
+    <h1>${c ? 'Editar control' : 'Nuevo control'} — ${esc(p.apellido)}, ${esc(p.nombre)}</h1>
     <form id="f" class="card">
-      <div class="grid"><div><label>Fecha del control *</label><input type="date" name="fecha" required max="${hoy()}" value="${hoy()}"></div></div>
+      ${lugarOrigen}
+      <div class="grid"><div><label>Fecha del control *</label><input type="date" name="fecha" required max="${hoy()}" value="${esc(c ? c.fecha : hoy())}"></div></div>
       <h2>Laboratorio</h2><p class="muted">Cargue solo los valores disponibles; los campos vacíos no se guardan.</p>
       ${LAB.map(([grupo, campos]) => `<fieldset class="grupo"><legend>${grupo}</legend><div class="grid chica">
         ${campos.map(([k, l, u]) => `<div><label>${l} <span class="unidad">${u}</span></label><input name="lab.${k}" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*"></div>`).join('')}
@@ -699,8 +714,19 @@ async function vistaFormControl(id) {
       </fieldset>
       <h2>Observaciones generales</h2>
       <textarea name="observaciones" placeholder="Examen físico, peso/talla, cambios de medicación, plan…"></textarea>
-      <div class="acciones mt"><button class="btn" type="submit">Guardar control</button><a class="btn sec" href="#/paciente/${id}">Cancelar</a></div>
+      <div class="acciones mt"><button class="btn" type="submit">Guardar control</button><a class="btn sec" href="#/paciente/${id}${c ? '/controles' : ''}">Cancelar</a></div>
     </form>`;
+  if ($('#origen')) { const upd = () => $('#c-prov').classList.toggle('hidden', $('#origen').value !== 'Provincia'); $('#origen').onchange = upd; upd(); }
+  if (c) { // completar con los valores guardados
+    const f = $('#f');
+    for (const [k, v] of Object.entries(c.lab || {})) if (f.elements['lab.' + k]) f.elements['lab.' + k].value = v;
+    for (const [k, v] of Object.entries(c.eco || {})) {
+      const el = f.elements['eco.' + k];
+      if (!el) continue;
+      if (el instanceof RadioNodeList) { const r = [...el].find(x => x.value === v); if (r) r.checked = true; } else el.value = v;
+    }
+    f.elements.observaciones.value = c.observaciones || '';
+  }
   $('#f').onsubmit = async e => {
     e.preventDefault();
     const d = { lab: {}, eco: {} };
@@ -709,7 +735,10 @@ async function vistaFormControl(id) {
       else if (k.startsWith('eco.')) d.eco[k.slice(4)] = v;
       else d[k] = v;
     }
-    try { await api('POST', `/pacientes/${id}/controles`, d); toast('Control guardado'); R.hash = '#/paciente/' + id; }
+    try {
+      await api(c ? 'PUT' : 'POST', `/pacientes/${id}/controles` + (c ? '/' + c.id : ''), d);
+      toast('Control guardado'); R.hash = '#/paciente/' + id + (c ? '/controles' : '');
+    }
     catch (err) { mostrarError(e.target, err); }
   };
 }
@@ -768,7 +797,7 @@ function tablaTurnos(turnos, conPaciente) {
 }
 function enlazarTurnos(cont, recargar) {
   cont.querySelectorAll('[data-estado]').forEach(b => b.onclick = async () => {
-    if (b.dataset.estado === 'Cancelado' && !confirm('¿Cancelar este turno?')) return;
+    if (b.dataset.estado === 'Cancelado' && !await confirmar('¿Cancelar este turno?')) return;
     try { await api('PUT', '/turnos/' + b.dataset.id, { estado: b.dataset.estado }); toast('Turno actualizado'); recargar(); } catch (e) { alert(e.message); }
   });
   cont.querySelectorAll('[data-asignar]').forEach(b => b.onclick = () => {
@@ -823,7 +852,7 @@ async function vistaUsuarios() {
   };
   document.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
     const u = us.find(x => x.id == b.dataset.reset);
-    if (!confirm(`¿Restablecer la contraseña de ${u.email}?`)) return;
+    if (!await confirmar(`¿Restablecer la contraseña de ${u.email}?`)) return;
     try { const r = await api('POST', `/usuarios/${u.id}/reset`); await vistaUsuarios(); mostrarClave(u.email, r.password_temporal); } catch (e) { alert(e.message); }
   });
   document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {

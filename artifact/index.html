@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red Lazos</title>
+<style>
+:root {
+  --azul: #1f5f8b; --azul-osc: #163f5c; --azul-claro: #e8f1f8; --verde: #2e7d4f; --verde-claro: #e5f4ea;
+  --naranja: #b85c00; --naranja-claro: #fdf0e1; --rojo: #b3261e; --rojo-claro: #fbe9e7;
+  --gris: #5f6b76; --borde: #d6dde3; --fondo: #f5f7f9; --texto: #1d2731;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: var(--fondo); font-size: 15px; }
+.hidden { display: none !important; }
+a { color: var(--azul); }
+h1 { font-size: 1.45rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.15rem; margin: 1.2rem 0 .6rem; }
+h3 { font-size: 1rem; margin: 0 0 .5rem; color: var(--azul-osc); }
+.muted { color: var(--gris); font-size: .9em; }
+
+.topbar { background: var(--azul); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: .6rem 1.2rem; flex-wrap: wrap; gap: .5rem; }
+.brand { font-weight: 700; font-size: 1.1rem; }
+.brand small { font-weight: 400; opacity: .8; margin-left: .5rem; font-size: .8rem; }
+.logo { display: inline-block; background: #fff; color: var(--azul); border-radius: 50%; width: 1.6rem; height: 1.6rem; text-align: center; line-height: 1.6rem; margin-right: .3rem; }
+nav { display: flex; gap: .3rem; flex-wrap: wrap; align-items: center; }
+nav a, nav button { color: #fff; text-decoration: none; padding: .35rem .7rem; border-radius: 6px; background: transparent; border: 0; font: inherit; cursor: pointer; }
+nav a:hover, nav button:hover, nav a.activo { background: rgba(255,255,255,.18); }
+nav .usuario { font-size: .85rem; opacity: .85; margin-left: .5rem; }
+
+main { max-width: 1200px; margin: 0 auto; padding: 1.2rem; }
+.card { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
+.fila { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.acciones { display: flex; gap: .5rem; flex-wrap: wrap; }
+
+.btn { background: var(--azul); color: #fff; border: 0; padding: .5rem .95rem; border-radius: 7px; font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
+.btn:hover { background: var(--azul-osc); }
+.btn.sec { background: #fff; color: var(--azul); border: 1px solid var(--azul); }
+.btn.sec:hover { background: var(--azul-claro); }
+.btn.peligro { background: var(--rojo); }
+.btn.verde { background: var(--verde); }
+.btn.chico { padding: .25rem .6rem; font-size: .85rem; }
+.btn:disabled { opacity: .5; cursor: default; }
+
+label { display: block; font-size: .85rem; color: var(--gris); margin-bottom: .2rem; }
+input, select, textarea { width: 100%; padding: .45rem .55rem; border: 1px solid var(--borde); border-radius: 6px; font: inherit; background: #fff; color: var(--texto); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--azul); outline-offset: -1px; border-color: var(--azul); }
+textarea { min-height: 70px; resize: vertical; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .8rem; }
+.grid.chica { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.campo { margin-bottom: .2rem; }
+.unidad { font-size: .75rem; color: var(--gris); }
+.ancho { grid-column: 1 / -1; }
+.grupo { border: 1px solid var(--borde); border-radius: 8px; padding: .8rem 1rem 1rem; margin-bottom: .9rem; background: #fcfdfe; }
+.grupo legend { font-weight: 600; color: var(--azul-osc); padding: 0 .4rem; }
+
+.seg { display: inline-flex; border: 1px solid var(--borde); border-radius: 7px; overflow: hidden; }
+.seg input { display: none; }
+.seg label { margin: 0; padding: .35rem .75rem; cursor: pointer; color: var(--texto); font-size: .9rem; background: #fff; border-right: 1px solid var(--borde); }
+.seg label:last-of-type { border-right: 0; }
+.seg input:checked + label.n { background: var(--verde); color: #fff; }
+.seg input:checked + label.a { background: var(--rojo); color: #fff; }
+.seg input:checked + label.x { background: #e3e7eb; }
+.eco-fila { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .4rem 0; border-bottom: 1px dashed var(--borde); flex-wrap: wrap; }
+.eco-fila:last-child { border-bottom: 0; }
+
+.is-item { display: flex; gap: .6rem; align-items: center; margin-bottom: .45rem; flex-wrap: wrap; }
+.is-item .chk { display: flex; gap: .4rem; align-items: center; min-width: 210px; margin: 0; color: var(--texto); font-size: .95rem; }
+.is-item .chk input { width: auto; }
+.is-item input[type=text] { flex: 1; min-width: 180px; }
+
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { padding: .45rem .6rem; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: top; }
+th { background: var(--azul-claro); font-weight: 600; font-size: .85rem; color: var(--azul-osc); }
+tr.clic { cursor: pointer; }
+tr.clic:hover td { background: #f3f8fc; }
+.tabla-scroll { overflow-x: auto; border: 1px solid var(--borde); border-radius: 8px; }
+.evol td, .evol th { white-space: nowrap; text-align: center; font-size: .88rem; }
+.evol td:first-child, .evol th:first-child { text-align: left; position: sticky; left: 0; background: #fff; z-index: 1; }
+.evol th:first-child { background: var(--azul-claro); }
+.evol tr.sec td { background: #eef2f5; font-weight: 600; color: var(--azul-osc); text-align: left; }
+
+.badge { display: inline-block; padding: .1rem .5rem; border-radius: 99px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+.b-garrahan { background: var(--azul-claro); color: var(--azul-osc); }
+.b-provincia { background: var(--verde-claro); color: var(--verde); }
+.b-abierta, .b-solicitado, .b-preferente { background: var(--naranja-claro); color: var(--naranja); }
+.b-resuelta, .b-realizado, .b-normal { background: var(--verde-claro); color: var(--verde); }
+.b-urgente, .b-anormal { background: var(--rojo-claro); color: var(--rojo); }
+.b-asignado { background: var(--azul-claro); color: var(--azul); }
+.b-cancelado, .b-programado { background: #eceff1; color: var(--gris); }
+.anormal { color: var(--rojo); font-weight: 700; }
+
+.tabs { display: flex; gap: .2rem; border-bottom: 2px solid var(--borde); margin: 1rem 0; flex-wrap: wrap; }
+.tabs button { background: none; border: 0; padding: .55rem 1rem; font: inherit; cursor: pointer; color: var(--gris); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.tabs button.activo { color: var(--azul); border-bottom-color: var(--azul); font-weight: 600; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .8rem; margin-bottom: 1rem; }
+.stat { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: .8rem 1rem; }
+.stat b { display: block; font-size: 1.6rem; color: var(--azul-osc); }
+.datos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .6rem 1.2rem; margin-top: .6rem; }
+.datos div span { display: block; font-size: .78rem; color: var(--gris); }
+.item { border: 1px solid var(--borde); border-radius: 8px; padding: .7rem .9rem; margin-bottom: .6rem; background: #fff; }
+.item pre { white-space: pre-wrap; font-family: inherit; margin: .3rem 0 0; }
+
+.login { max-width: 400px; margin: 8vh auto; }
+.login .card { padding: 2rem; }
+.login h1 { text-align: center; }
+.login p { text-align: center; }
+.error { background: var(--rojo-claro); color: var(--rojo); padding: .6rem .8rem; border-radius: 6px; margin: .6rem 0; }
+.aviso { background: var(--naranja-claro); color: var(--naranja); padding: .6rem .8rem; border-radius: 6px; margin: .6rem 0; }
+.ok { background: var(--verde-claro); color: var(--verde); padding: .6rem .8rem; border-radius: 6px; margin: .6rem 0; }
+.clave { font-family: ui-monospace, monospace; font-size: 1.1rem; background: #fff; padding: .2rem .5rem; border-radius: 4px; user-select: all; }
+
+.modal { position: fixed; inset: 0; background: rgba(20,30,40,.45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 1rem; z-index: 50; overflow-y: auto; }
+.modal-box { background: #fff; border-radius: 12px; padding: 1.3rem 1.5rem; width: 100%; max-width: 560px; }
+.toast { position: fixed; bottom: 1.2rem; right: 1.2rem; background: var(--azul-osc); color: #fff; padding: .7rem 1.1rem; border-radius: 8px; z-index: 60; }
+.mt { margin-top: 1rem; }
+
+@media print {
+  .topbar, .acciones, .tabs, .btn, .noprint { display: none !important; }
+  body { background: #fff; }
+  main { padding: 0; max-width: none; }
+  .card { border: 0; padding: 0; }
+  .tab-panel { display: block !important; }
+}
+.flex1 { flex: 1; min-width: 220px; }
+.login .btn { width: 100%; }
+.nw { white-space: nowrap; }
+
+#b-print { display: none; }
+.pie { max-width: 1200px; margin: 0 auto; padding: 0 1.2rem 1.5rem; font-size: .82rem; color: var(--gris); }
+</style>
+</head>
+<body>
+<header id="topbar" class="topbar hidden">
+  <div class="brand"><span class="logo">∞</span> Red Lazos <small>Seguimiento de trasplante hepático pediátrico</small></div>
+  <nav id="nav"></nav>
+</header>
+<main id="app"><p class="muted">Cargando…</p></main>
+<p class="pie">Los datos se guardan en esta página de Claude y solo los ven las personas con quienes la compartas como colaboradoras.</p>
+<div id="modal" class="modal hidden"><div class="modal-box"><div id="modal-body"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script>
+// ===== Red Lazos dentro de Claude: los datos se guardan en la base del artefacto (persisten entre visitas) =====
+const STORE = (() => {
+  const CAT = {
+    JURISDICCIONES: ['Buenos Aires', 'CABA', 'Catamarca', 'Chaco', 'Chubut', 'Córdoba', 'Corrientes', 'Entre Ríos', 'Formosa', 'Jujuy', 'La Pampa', 'La Rioja', 'Mendoza', 'Misiones', 'Neuquén', 'Río Negro', 'Salta', 'San Juan', 'San Luis', 'Santa Cruz', 'Santa Fe', 'Santiago del Estero', 'Tierra del Fuego', 'Tucumán', 'Paraguay'],
+    GARRAHAN: 'Hospital Garrahan', ROLES: ['admin', 'garrahan', 'provincial'],
+    DROGAS_IS: ['Tacrolimus', 'Ciclosporina', 'Micofenolato', 'Everolimus', 'Sirolimus', 'Meprednisona / Prednisona', 'Otro'],
+    TIPOS_INTERCURRENCIA: ['Infección', 'Rechazo (sospecha/confirmado)', 'Complicación biliar', 'Complicación vascular', 'Alteración de laboratorio', 'Toxicidad por IS', 'Internación', 'Otro'],
+    ESTADOS_TURNO: ['Solicitado', 'Asignado', 'Realizado', 'Cancelado']
+  };
+  const LAB_CAMPOS = ['bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas', 'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
+  const ECO_CAMPOS = ['arteria_hepatica', 'vena_porta', 'vsh', 'via_biliar', 'liquido_libre', 'bazo'];
+
+  let db = null, user = null, me = null, listo = null;
+  const err = (status, error) => { const e = new Error(error); e.status = status; throw e; };
+  const ahora = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const hoyISO = () => new Date().toISOString().slice(0, 10);
+  const txt = (v, max = 2000) => (v == null ? '' : String(v).trim().slice(0, max));
+  const fechaOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && !isNaN(Date.parse(v));
+  const num = v => (v === '' || v == null ? null : (isFinite(Number(String(v).replace(',', '.'))) ? Number(String(v).replace(',', '.')) : null));
+
+  function iniciar() {
+    if (!listo) listo = (async () => {
+      db = await claude.use('db');
+      user = await claude.use('user');
+      if (!db) err(503, 'No se pudo abrir la base de datos. Abrí esta página con tu sesión de Claude iniciada.');
+      let perfil = null;
+      try { perfil = user ? await user.me() : null; } catch (e) { /* sin perfil */ }
+      me = { id: perfil && perfil.id || 'yo', nombre: (perfil && perfil.name) || 'Equipo TH', email: '', rol: 'garrahan', centro: CAT.GARRAHAN,
+        activo: 1, debe_cambiar: 0, esGarrahan: true, elegirOrigen: true, editaTodo: true };
+    })();
+    return listo;
+  }
+
+  // Acceso a la base, con un reintento ante cortes momentáneos
+  async function intento(fn) {
+    try { return await fn(); }
+    catch (e) {
+      if (e && e.code === 'unavailable') { await new Promise(r => setTimeout(r, 800 + Math.random() * 600)); try { return await fn(); } catch (e2) { e = e2; } }
+      if (e && e.code === 'quota_exceeded') err(507, 'Se llenó el espacio disponible para datos. Avisale a quien administra la app.');
+      if (e && e.status) throw e;
+      err(500, 'No se pudo guardar o leer. Revisá la conexión e intentá de nuevo.');
+    }
+  }
+  const lista = async nombre => (await intento(() => db.collection(nombre).get())).docs.map(d => Object.assign({}, d.data(), { id: d.id }));
+  const deUno = async (nombre, campo, valor) => (await intento(() => db.collection(nombre).where(campo, '==', valor).get())).docs.map(d => Object.assign({}, d.data(), { id: d.id }));
+  const leer = async (nombre, id) => { const s = await intento(() => db.collection(nombre).doc(String(id)).get()); return s.exists ? Object.assign({}, s.data(), { id: s.id }) : null; };
+  const guardar = (nombre, id, datos) => { const c = Object.assign({}, datos); delete c.id; return intento(() => db.collection(nombre).doc(String(id)).set(c)); };
+  const nuevo = async (nombre, datos) => { const ref = db.collection(nombre).doc(); await intento(() => ref.set(datos)); return ref.id; };
+  const borrar = (nombre, id) => intento(() => db.collection(nombre).doc(String(id)).delete());
+
+  async function nombres(ids) {
+    const unicos = [...new Set(ids.filter(Boolean))];
+    if (!user || !unicos.length || !user.profiles) return {};
+    try { const ps = await user.profiles(unicos); const r = {}; unicos.forEach(i => r[i] = (ps[i] && ps[i].name) || ''); return r; } catch (e) { return {}; }
+  }
+
+  function validarPaciente(b) {
+    const p = {
+      nombre: txt(b.nombre, 100), apellido: txt(b.apellido, 100), dni: txt(b.dni, 20).replace(/[.\s]/g, ''),
+      fecha_nac: txt(b.fecha_nac, 10), fecha_th: txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
+      provincia: txt(b.provincia, 50), medico_referente: txt(b.medico_referente, 200), contacto: txt(b.contacto, 300),
+      inmunosupresion: (Array.isArray(b.inmunosupresion) ? b.inmunosupresion : []).filter(x => x && CAT.DROGAS_IS.includes(x.droga)).slice(0, 10)
+        .map(x => { const o = { droga: x.droga, dosis: txt(x.dosis, 200) }; if (x.droga === 'Otro') o.detalle = txt(x.detalle, 100); return o; })
+    };
+    if (!p.nombre || !p.apellido) err(400, 'Nombre y apellido son obligatorios');
+    if (!/^[0-9A-Za-z-]{5,20}$/.test(p.dni)) err(400, 'DNI / documento inválido');
+    if (!fechaOk(p.fecha_nac)) err(400, 'Fecha de nacimiento inválida');
+    if (!fechaOk(p.fecha_th)) err(400, 'Fecha de trasplante inválida');
+    if (p.fecha_th < p.fecha_nac) err(400, 'La fecha de trasplante es anterior al nacimiento');
+    if (!CAT.JURISDICCIONES.includes(p.provincia)) err(400, 'Elegí la provincia / país de seguimiento');
+    return p;
+  }
+  function leerControl(b) {
+    if (!fechaOk(b.fecha)) err(400, 'Fecha de control inválida');
+    const lab = {}; LAB_CAMPOS.forEach(k => { const v = num((b.lab || {})[k]); if (v !== null) lab[k] = v; });
+    const eco = {}; ECO_CAMPOS.forEach(k => { const v = (b.eco || {})[k]; if (v === 'Normal' || v === 'Anormal') eco[k] = v; });
+    const cm = num((b.eco || {}).bazo_cm); if (cm !== null) eco.bazo_cm = cm;
+    const eo = txt((b.eco || {}).observaciones, 1000); if (eo) eco.observaciones = eo;
+    const obs = txt(b.observaciones, 3000);
+    if (!Object.keys(lab).length && !Object.keys(eco).length && !obs) err(400, 'El control está vacío: cargá al menos un valor');
+    const origen = b.origen === 'Provincia' ? 'Provincia' : 'Garrahan';
+    const centro = origen === 'Garrahan' ? CAT.GARRAHAN : txt(b.centro, 50);
+    if (origen === 'Provincia' && !CAT.JURISDICCIONES.includes(centro)) err(400, 'Elegí la provincia / país del control');
+    return { fecha: b.fecha, origen, centro, lab, eco, observaciones: obs };
+  }
+  async function dniLibre(dni, salvoId) {
+    const mismos = await deUno('pacientes', 'dni', dni);
+    if (mismos.some(p => p.id !== salvoId)) err(400, 'Ya existe un paciente con ese DNI');
+  }
+  async function getP(pid) { const p = await leer('pacientes', pid); if (!p) err(404, 'Paciente no encontrado'); return p; }
+  const porFecha = (a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.creado || '').localeCompare(a.creado || '');
+
+  async function handle(method, url, b) {
+    const [path, qs] = url.split('?'); const q = new URLSearchParams(qs || ''); let m;
+    if (path === '/catalogos') return CAT;
+    await iniciar();
+    if (path === '/me') return me;
+    if (['/login', '/logout', '/password'].includes(path) || path.startsWith('/usuarios') || path === '/auditoria')
+      err(400, 'En esta versión se entra con la cuenta de Claude; no hay usuarios ni contraseñas propias.');
+
+    if (path === '/pacientes' && method === 'GET') {
+      const t = (q.get('q') || '').toLowerCase();
+      const [ps, cs, is, ts] = await Promise.all([lista('pacientes'), lista('controles'), lista('intercurrencias'), lista('turnos')]);
+      return ps.filter(p => (p.apellido + ' ' + p.nombre + ' ' + p.dni).toLowerCase().includes(t))
+        .sort((a, b) => (a.apellido + ' ' + a.nombre).localeCompare(b.apellido + ' ' + b.nombre, 'es'))
+        .map(p => Object.assign({}, p, {
+          ultimo_control: cs.filter(c => c.patient_id === p.id).map(c => c.fecha).sort().pop() || null,
+          intercurrencias_abiertas: is.filter(i => i.patient_id === p.id && i.estado === 'Abierta').length,
+          turnos_pendientes: ts.filter(x => x.patient_id === p.id && ['Solicitado', 'Asignado'].includes(x.estado)).length
+        }));
+    }
+    if (path === '/pacientes' && method === 'POST') {
+      const p = validarPaciente(b); await dniLibre(p.dni);
+      const id = await nuevo('pacientes', Object.assign(p, { creado_por: me.id, creado: ahora() }));
+      return { ok: true, id };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)$/))) {
+      const p = await getP(m[1]);
+      if (method === 'PUT') {
+        const n = validarPaciente(b); await dniLibre(n.dni, p.id);
+        await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
+        return { ok: true };
+      }
+      const [controles, intercurrencias, turnos] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id)]);
+      const ns = await nombres([...controles.map(c => c.cargado_por), ...intercurrencias.map(i => i.cargado_por), ...turnos.map(t => t.solicitado_por), ...turnos.map(t => t.gestionado_por)]);
+      const nom = id => ns[id] || '';
+      return {
+        paciente: p,
+        controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
+        intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
+        turnos: turnos.sort((a, b) => b.creado.localeCompare(a.creado)).map(t => Object.assign({}, t, {
+          nombre: p.nombre, apellido: p.apellido, dni: p.dni, provincia: p.provincia,
+          solicitado_por_nombre: nom(t.solicitado_por), solicitado_por_centro: '', gestionado_por_nombre: nom(t.gestionado_por) }))
+      };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles$/))) {
+      const p = await getP(m[1]); const c = leerControl(b);
+      await nuevo('controles', Object.assign(c, { patient_id: p.id, cargado_por: me.id, creado: ahora() }));
+      return { ok: true };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles\/([\w-]+)$/))) {
+      const p = await getP(m[1]); const c = await leer('controles', m[2]);
+      if (!c || c.patient_id !== p.id) err(404, 'Control no encontrado');
+      if (method === 'DELETE') { await borrar('controles', c.id); return { ok: true }; }
+      const n = leerControl(b);
+      await guardar('controles', c.id, Object.assign(n, { patient_id: p.id, cargado_por: c.cargado_por, creado: c.creado, actualizado: ahora() }));
+      return { ok: true };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/intercurrencias$/))) {
+      const p = await getP(m[1]);
+      if (!fechaOk(b.fecha)) err(400, 'Fecha inválida');
+      if (!CAT.TIPOS_INTERCURRENCIA.includes(b.tipo)) err(400, 'Tipo inválido');
+      if (!txt(b.descripcion)) err(400, 'Describí la intercurrencia');
+      await nuevo('intercurrencias', { patient_id: p.id, fecha: b.fecha, tipo: b.tipo, descripcion: txt(b.descripcion, 3000), conducta: txt(b.conducta, 3000),
+        estado: 'Abierta', origen: 'Garrahan', centro: CAT.GARRAHAN, cargado_por: me.id, resuelta_fecha: null, creado: ahora() });
+      return { ok: true };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/intercurrencias\/([\w-]+)$/))) {
+      const p = await getP(m[1]); const i = await leer('intercurrencias', m[2]);
+      if (!i || i.patient_id !== p.id) err(404, 'Intercurrencia no encontrada');
+      const agregado = txt(b.conducta_agregada, 3000);
+      if (agregado) i.conducta = (i.conducta ? i.conducta + '\n' : '') + `[${hoyISO()} · ${me.nombre}] ${agregado}`;
+      i.estado = b.estado === 'Resuelta' ? 'Resuelta' : 'Abierta';
+      i.resuelta_fecha = i.estado === 'Resuelta' ? (i.resuelta_fecha || hoyISO()) : null;
+      await guardar('intercurrencias', i.id, i);
+      return { ok: true };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/turnos$/))) {
+      const p = await getP(m[1]);
+      await nuevo('turnos', { patient_id: p.id, motivo: txt(b.motivo, 2000), estado: 'Solicitado', fecha_asignada: null, respuesta: null,
+        solicitado_por: me.id, gestionado_por: null, creado: ahora() });
+      return { ok: true };
+    }
+    if (path === '/turnos') {
+      const est = q.get('estado') || '';
+      const [ts, ps] = await Promise.all([lista('turnos'), lista('pacientes')]);
+      const pm = Object.fromEntries(ps.map(p => [p.id, p]));
+      const ns = await nombres([...ts.map(t => t.solicitado_por), ...ts.map(t => t.gestionado_por)]);
+      const ord = { Solicitado: 0, Asignado: 1 };
+      return ts.filter(t => pm[t.patient_id] && (!est || t.estado === est)).map(t => {
+        const p = pm[t.patient_id];
+        return Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni, provincia: p.provincia,
+          solicitado_por_nombre: ns[t.solicitado_por] || '', solicitado_por_centro: '', gestionado_por_nombre: ns[t.gestionado_por] || '' });
+      }).sort((a, b) => ((ord[a.estado] ?? 2) - (ord[b.estado] ?? 2)) || String(a.fecha_asignada || a.creado).localeCompare(String(b.fecha_asignada || b.creado)));
+    }
+    if ((m = path.match(/^\/turnos\/([\w-]+)$/))) {
+      const t = await leer('turnos', m[1]); if (!t) err(404, 'Turno no encontrado');
+      if (!CAT.ESTADOS_TURNO.includes(b.estado)) err(400, 'Estado inválido');
+      const fa = b.fecha_asignada ? txt(b.fecha_asignada, 16) : t.fecha_asignada;
+      if (b.estado === 'Asignado' && !(fa && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(fa))) err(400, 'Indicá fecha y hora del turno');
+      await guardar('turnos', t.id, Object.assign(t, { estado: b.estado, fecha_asignada: fa || null, respuesta: txt(b.respuesta, 2000) || t.respuesta || null, gestionado_por: me.id, actualizado: ahora() }));
+      return { ok: true };
+    }
+    err(404, 'No encontrado');
+  }
+  return { handle };
+})();
+
+// Ruteo interno sin cambiar la dirección del artefacto
+const R = {
+  _h: '#/pacientes',
+  get hash() { return this._h; },
+  set hash(v) { this._h = v; setTimeout(router, 0); },
+  replace(v) { this._h = v; }
+};
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#/"]');
+  if (a) { e.preventDefault(); R.hash = a.getAttribute('href'); }
+});
+// El visor no permite alert/confirm: se reemplazan por avisos propios
+window.alert = m => toast(m);
+
+'use strict';
+// ============================================================ Utilidades
+const $ = s => document.querySelector(s);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hoy = () => new Date().toISOString().slice(0, 10);
+// Fechas: 'AAAA-MM-DD' (clínicas) se muestran tal cual; 'AAAA-MM-DD HH:MM:SS' (sistema, UTC) se convierten a hora local
+const fmt = f => {
+  if (!f) return '';
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(f)) {
+    const t = new Date(f.replace(' ', 'T') + 'Z'), p = n => String(n).padStart(2, '0');
+    return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${t.getFullYear()} ${p(t.getHours())}:${p(t.getMinutes())}`;
+  }
+  const [a, m, d] = f.slice(0, 10).split('-'); return `${d}/${m}/${a}` + (f.length > 10 ? ' ' + f.slice(11, 16) : '');
+};
+const claseBadge = s => 'b-' + String(s).toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
+const badge = s => `<span class="badge ${claseBadge(s)}">${esc(s)}</span>`;
+
+function edad(desde, hasta) {
+  if (!desde) return '';
+  const a = new Date(desde + 'T00:00'), b = hasta ? new Date(hasta + 'T00:00') : new Date();
+  let meses = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  if (b.getDate() < a.getDate()) meses--;
+  if (meses < 0) return '';
+  if (meses < 1) return Math.floor((b - a) / 864e5) + ' días';
+  const anios = Math.floor(meses / 12), m = meses % 12;
+  return anios ? `${anios} a${m ? ' ' + m + ' m' : ''}` : `${m} m`;
+}
+
+let ME = null, CAT = null;
+async function api(method, url, body) {
+  try { return JSON.parse(JSON.stringify(await STORE.handle(method, url, body ? JSON.parse(JSON.stringify(body)) : {}))); }
+  catch (e) { throw e instanceof Error ? e : new Error('Error'); }
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 3000); }
+function modal(html) { $('#modal-body').innerHTML = html; $('#modal').classList.remove('hidden'); }
+// Confirmación propia (sirve también donde el navegador bloquea confirm())
+function confirmar(msg) {
+  return new Promise(res => {
+    modal(`<h2>¿Confirmás?</h2><p>${esc(msg)}</p><div class="acciones mt"><button class="btn peligro" id="si">Sí</button><button class="btn sec" id="no">No</button></div>`);
+    $('#si').onclick = () => { cerrarModal(); res(true); };
+    $('#no').onclick = () => { cerrarModal(); res(false); };
+  });
+}
+function cerrarModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; }
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-cerrar]')) cerrarModal(); });
+const formData = f => Object.fromEntries(new FormData(f).entries());
+const opciones = (lista, sel) => lista.map(o => `<option ${o === sel ? 'selected' : ''}>${esc(o)}</option>`).join('');
+function mostrarError(form, e) {
+  let d = form.querySelector('.error');
+  if (!d) { d = document.createElement('div'); d.className = 'error'; form.prepend(d); }
+  d.textContent = e.message; d.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+// ============================================================ Definición de campos clínicos
+const LAB = [
+  ['Hepatograma', [['bt', 'Bilirrubina total', 'mg/dL'], ['bd', 'Bilirrubina directa', 'mg/dL'], ['got', 'GOT / AST', 'U/L'], ['gpt', 'GPT / ALT', 'U/L'], ['fal', 'FAL', 'U/L'], ['ggt', 'GGT', 'U/L'], ['rin', 'RIN', '']]],
+  ['Albúmina', [['albumina', 'Albúmina', 'g/dL']]],
+  ['Hemograma', [['hb', 'Hemoglobina', 'g/dL'], ['hto', 'Hematocrito', '%'], ['gb', 'Glóbulos blancos', '/mm³'], ['neutrofilos', 'Neutrófilos', '/mm³'], ['linfocitos', 'Linfocitos', '/mm³'], ['plaquetas', 'Plaquetas', '/mm³']]],
+  ['Función renal', [['urea', 'Urea', 'mg/dL'], ['creatinina', 'Creatinina', 'mg/dL']]],
+  ['Medio interno', [['na', 'Sodio (Na)', 'mEq/L'], ['k', 'Potasio (K)', 'mEq/L'], ['cl', 'Cloro (Cl)', 'mEq/L'], ['ca', 'Calcio (Ca)', 'mg/dL'], ['mg', 'Magnesio (Mg)', 'mg/dL'], ['p', 'Fósforo (P)', 'mg/dL'], ['ph', 'pH', ''], ['hco3', 'Bicarbonato (HCO₃)', 'mEq/L']]],
+  ['Dosaje de inmunosupresores', [['tacrolimus', 'Tacrolimus', 'ng/mL'], ['ciclosporina', 'Ciclosporina', 'ng/mL'], ['everolimus', 'Everolimus', 'ng/mL'], ['sirolimus', 'Sirolimus', 'ng/mL']]]
+];
+const ECO = [['arteria_hepatica', 'Arteria hepática'], ['vena_porta', 'Vena porta'], ['vsh', 'Venas suprahepáticas (VSH)'], ['via_biliar', 'Vía biliar'], ['liquido_libre', 'Líquido libre'], ['bazo', 'Bazo']];
+const isTexto = lista => (lista || []).map(x => `${x.droga === 'Otro' && x.detalle ? x.detalle : x.droga}${x.dosis ? ' — ' + x.dosis : ''}`);
+
+// ============================================================ Navegación
+function renderNav() {
+  const top = $('#topbar');
+  if (!ME) { top.classList.add('hidden'); return; }
+  top.classList.remove('hidden');
+  const h = R.hash;
+  const link = (href, txt) => `<a href="${href}" class="${h.startsWith(href) ? 'activo' : ''}">${txt}</a>`;
+  $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
+    (ME.rol === 'admin' ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
+
+    `<span class="usuario">${esc(ME.nombre)} · ${esc(ME.centro)}</span>`;
+}
+
+const rutas = [
+  [/^#\/login$/, vistaLogin],
+  [/^#\/password$/, vistaPassword],
+  [/^#\/pacientes$/, vistaPacientes],
+  [/^#\/paciente\/nuevo$/, () => vistaFormPaciente(null)],
+  [/^#\/paciente\/([\w-]+)\/editar$/, m => vistaFormPaciente(m[1])],
+  [/^#\/paciente\/([\w-]+)\/control(?:\/([\w-]+))?$/, m => vistaFormControl(m[1], m[2])],
+  [/^#\/paciente\/([\w-]+)(?:\/(\w+))?$/, m => vistaPaciente(m[1], m[2])],
+  [/^#\/turnos$/, vistaTurnos],
+  [/^#\/usuarios$/, vistaUsuarios],
+  [/^#\/auditoria$/, vistaAuditoria]
+];
+async function router() {
+  cerrarModal();
+  if (!CAT) CAT = await api('GET', '/catalogos');
+  if (!ME && R.hash !== '#/login') {
+    try { ME = await api('GET', '/me'); } catch (e) { $('#app').innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  }
+  if (ME && ME.debe_cambiar && R.hash !== '#/password') { R.hash = '#/password'; return; }
+  if (ME && (R.hash === '#/login' || !R.hash || R.hash === '#/')) { R.hash = '#/pacientes'; return; }
+  renderNav();
+  for (const [re, fn] of rutas) {
+    const m = R.hash.match(re);
+    if (m) {
+      try { await fn(m); } catch (e) { $('#app').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+      window.scrollTo(0, 0);
+      return;
+    }
+  }
+  R.hash = ME ? '#/pacientes' : '#/login';
+}
+
+router();
+
+// ============================================================ Login y contraseña
+function vistaLogin() {
+  ME = null; renderNav();
+  $('#app').innerHTML = `
+  <div class="login"><div class="card">
+    <h1><span class="logo">∞</span> Red Lazos</h1>
+    <p class="muted">Seguimiento de pacientes con trasplante hepático pediátrico<br>Hospital Garrahan · Provincias · Paraguay</p>
+    <form id="f">
+      <div class="campo"><label>Email</label><input name="email" type="email" autocomplete="username" required autofocus></div>
+      <div class="campo mt"><label>Contraseña</label><input name="password" type="password" autocomplete="current-password" required></div>
+      <button class="btn mt ancho" type="submit">Ingresar</button>
+    </form>
+    <p class="muted mt">Acceso exclusivo para profesionales autorizados. Si no tiene usuario, solicítelo a la coordinación de la red.</p>
+  </div></div>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    try { await api('POST', '/login', formData(e.target)); ME = await api('GET', '/me'); R.hash = ME.debe_cambiar ? '#/password' : '#/pacientes'; }
+    catch (err) { mostrarError(e.target, err); }
+  };
+}
+
+function vistaPassword() {
+  $('#app').innerHTML = `
+  <div class="login"><div class="card">
+    <h1>Cambiar contraseña</h1>
+    ${ME.debe_cambiar ? '<div class="aviso">Por seguridad debe definir una contraseña personal antes de continuar.</div>' : ''}
+    <form id="f">
+      <div class="campo"><label>Contraseña actual</label><input name="actual" type="password" autocomplete="current-password" required></div>
+      <div class="campo mt"><label>Nueva contraseña (mín. 10 caracteres, letras y números)</label><input name="nueva" type="password" autocomplete="new-password" minlength="10" required></div>
+      <div class="campo mt"><label>Repetir nueva contraseña</label><input name="nueva2" type="password" autocomplete="new-password" required></div>
+      <button class="btn mt" type="submit">Guardar</button>
+    </form>
+  </div></div>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const d = formData(e.target);
+    if (d.nueva !== d.nueva2) return mostrarError(e.target, new Error('Las contraseñas no coinciden'));
+    try { await api('POST', '/password', d); ME.debe_cambiar = 0; toast('Contraseña actualizada'); R.hash = '#/pacientes'; }
+    catch (err) { mostrarError(e.target, err); }
+  };
+}
+
+// ============================================================ Lista de pacientes
+async function vistaPacientes() {
+  $('#app').innerHTML = `
+    <div class="fila"><div><h1>Pacientes trasplantados</h1>
+      <div class="muted">${ME.esGarrahan ? 'Todos los pacientes de la red' : 'Pacientes con seguimiento en ' + esc(ME.centro)}</div></div>
+      <a class="btn" href="#/paciente/nuevo">+ Cargar paciente</a></div>
+    <div id="stats" class="stats mt"></div>
+    <div class="card fila">
+      <input id="q" placeholder="Buscar por apellido, nombre o DNI…" class="flex1">
+    </div>
+    <div id="lista"></div>`;
+  const cargar = async () => {
+    const qs = new URLSearchParams({ q: $('#q').value });
+    const ps = await api('GET', '/pacientes?' + qs);
+    const inter = ps.reduce((s, p) => s + p.intercurrencias_abiertas, 0), turnos = ps.reduce((s, p) => s + p.turnos_pendientes, 0);
+    const sin6m = ps.filter(p => !p.ultimo_control || (Date.now() - new Date(p.ultimo_control)) > 182 * 864e5).length;
+    $('#stats').innerHTML = `<div class="stat"><b>${ps.length}</b>Pacientes</div>
+      <div class="stat"><b>${inter}</b>Intercurrencias abiertas</div>
+      <div class="stat"><b>${turnos}</b>Turnos pendientes</div>
+      <div class="stat"><b>${sin6m}</b>Sin control en 6 meses</div>`;
+    $('#lista').innerHTML = !ps.length ? '<div class="card muted">No hay pacientes cargados.</div>' : `
+      <div class="tabla-scroll"><table><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Fecha TH</th><th>Tiempo post-TH</th><th>Seguimiento</th><th>Inmunosupresión</th><th>Último control</th><th>Alertas</th></tr></thead><tbody>
+      ${ps.map(p => `<tr class="clic" data-id="${p.id}">
+        <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}</td><td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
+        <td>${fmt(p.fecha_th)}</td><td class="nw">${edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
+        <td>${isTexto(p.inmunosupresion).map(esc).join('<br>')}</td>
+        <td>${p.ultimo_control ? fmt(p.ultimo_control) : '<span class="muted">—</span>'}</td>
+        <td>${p.intercurrencias_abiertas ? `<span class="badge b-urgente">${p.intercurrencias_abiertas} intercurrencia(s)</span>` : ''} ${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+    document.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => R.hash = '#/paciente/' + tr.dataset.id);
+  };
+  let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(cargar, 250); };
+  await cargar();
+}
+
+// ============================================================ Alta / edición de paciente
+async function vistaFormPaciente(id) {
+  const p = id ? (await api('GET', '/pacientes/' + id)).paciente : { inmunosupresion: [], provincia: ME.esGarrahan ? '' : ME.centro };
+  const isMap = Object.fromEntries((p.inmunosupresion || []).map(x => [x.droga, x]));
+  $('#app').innerHTML = `
+    <h1>${id ? 'Editar paciente' : 'Cargar paciente'}</h1>
+    <form id="f" class="card">
+      <fieldset class="grupo"><legend>Datos personales</legend><div class="grid">
+        <div><label>Nombre *</label><input name="nombre" required value="${esc(p.nombre)}"></div>
+        <div><label>Apellido *</label><input name="apellido" required value="${esc(p.apellido)}"></div>
+        <div><label>DNI / Documento *</label><input name="dni" required value="${esc(p.dni)}" inputmode="numeric"></div>
+        <div><label>Fecha de nacimiento * <span id="edad" class="unidad"></span></label><input name="fecha_nac" type="date" required max="${hoy()}" value="${esc(p.fecha_nac)}"></div>
+      </div></fieldset>
+      <fieldset class="grupo"><legend>Trasplante y seguimiento</legend><div class="grid">
+        <div><label>Fecha del trasplante hepático *</label><input name="fecha_th" type="date" required max="${hoy()}" value="${esc(p.fecha_th)}"></div>
+        <div><label>Diagnóstico de base</label><input name="diagnostico" value="${esc(p.diagnostico)}" placeholder="Ej: atresia de vías biliares"></div>
+        <div><label>Provincia / país de seguimiento *</label>
+          ${ME.esGarrahan ? `<select name="provincia" required><option value="">Seleccionar…</option>${opciones(CAT.JURISDICCIONES, p.provincia)}</select>`
+                          : `<input value="${esc(ME.centro)}" disabled>`}</div>
+        <div><label>Médico/a referente local</label><input name="medico_referente" value="${esc(p.medico_referente)}"></div>
+        <div class="ancho"><label>Contacto (teléfono / email del referente o familia)</label><input name="contacto" value="${esc(p.contacto)}"></div>
+      </div></fieldset>
+      <fieldset class="grupo"><legend>Inmunosupresión actual</legend>
+        ${CAT.DROGAS_IS.map((d, i) => `<div class="is-item">
+          <label class="chk"><input type="checkbox" data-droga="${esc(d)}" ${isMap[d] ? 'checked' : ''}> ${esc(d)}</label>
+          ${d === 'Otro' ? `<input type="text" data-detalle="${i}" placeholder="¿Cuál?" value="${esc(isMap[d] && isMap[d].detalle)}">` : ''}
+          <input type="text" data-dosis="${i}" placeholder="Dosis y frecuencia (ej: 1 mg c/12 h)" value="${esc(isMap[d] && isMap[d].dosis)}">
+        </div>`).join('')}
+      </fieldset>
+      <div class="acciones"><button class="btn" type="submit">Guardar</button><a class="btn sec" href="${id ? '#/paciente/' + id : '#/pacientes'}">Cancelar</a></div>
+    </form>`;
+  const fn = $('[name=fecha_nac]'), upd = () => $('#edad').textContent = fn.value ? '(' + edad(fn.value) + ')' : '';
+  fn.oninput = upd; upd();
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const d = formData(e.target);
+    d.inmunosupresion = CAT.DROGAS_IS.map((droga, i) => {
+      if (!document.querySelector(`[data-droga="${droga}"]`).checked) return null;
+      const det = document.querySelector(`[data-detalle="${i}"]`);
+      return { droga, dosis: document.querySelector(`[data-dosis="${i}"]`).value, detalle: det ? det.value : undefined };
+    }).filter(Boolean);
+    try {
+      const r = await api(id ? 'PUT' : 'POST', '/pacientes' + (id ? '/' + id : ''), d);
+      toast('Paciente guardado'); R.hash = '#/paciente/' + (id || r.id);
+    } catch (err) { mostrarError(e.target, err); }
+  };
+}
+
+// ============================================================ Ficha del paciente
+async function vistaPaciente(id, tab) {
+  tab = tab || 'evolucion';
+  const { paciente: p, controles, intercurrencias, turnos } = await api('GET', '/pacientes/' + id);
+  const abiertas = intercurrencias.filter(i => i.estado === 'Abierta').length;
+  const pend = turnos.filter(t => ['Solicitado', 'Asignado'].includes(t.estado)).length;
+  $('#app').innerHTML = `
+    <div class="card">
+      <div class="fila"><div><h1>${esc(p.apellido)}, ${esc(p.nombre)}</h1>
+        <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span></div>
+        <div class="acciones">
+          <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
+          <button class="btn sec" id="b-inter">+ Intercurrencia</button>
+          <button class="btn sec" id="b-turno">Solicitar turno</button>
+          <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>
+          <button class="btn sec" id="b-print">Imprimir</button>
+        </div></div>
+      <div class="datos">
+        <div><span>Fecha de nacimiento</span>${fmt(p.fecha_nac)}</div>
+        <div><span>Fecha de trasplante</span>${fmt(p.fecha_th)} (${edad(p.fecha_th)} post-TH; edad al TH ${edad(p.fecha_nac, p.fecha_th)})</div>
+        <div><span>Diagnóstico de base</span>${esc(p.diagnostico) || '—'}</div>
+        <div><span>Médico/a referente</span>${esc(p.medico_referente) || '—'}</div>
+        <div><span>Contacto</span>${esc(p.contacto) || '—'}</div>
+        <div><span>Inmunosupresión actual</span>${isTexto(p.inmunosupresion).map(esc).join('<br>') || '—'}</div>
+      </div>
+    </div>
+    <div class="tabs">
+      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['intercurrencias', `Intercurrencias (${abiertas} abiertas)`], ['turnos', `Turnos (${pend} pendientes)`]]
+        .map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'activo' : ''}">${t}</button>`).join('')}
+    </div>
+    <div id="panel"></div>`;
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => R.replace('#/paciente/' + id + '/' + b.dataset.tab) || vistaPaciente(id, b.dataset.tab));
+  $('#b-print').onclick = () => window.print();
+  $('#b-inter').onclick = () => modalIntercurrencia(id);
+  $('#b-turno').onclick = () => modalTurno(id);
+
+  const panel = $('#panel');
+  if (tab === 'evolucion') panel.innerHTML = tablaEvolucion(controles);
+  if (tab === 'controles') {
+    panel.innerHTML = controles.length ? controles.map(c => `<div class="item">
+      <div class="fila"><div><b>${fmt(c.fecha)}</b> ${badge(c.origen === 'Garrahan' ? 'Garrahan' : 'Provincia')} <span class="muted">${esc(c.centro)} · cargó ${esc(c.cargado_por_nombre)}</span></div>
+      ${(c.cargado_por === ME.id || ME.rol === 'admin' || ME.editaTodo) ? `<div class="acciones noprint"><a class="btn chico sec" href="#/paciente/${id}/control/${c.id}">Editar</a><button class="btn chico peligro" data-del="${c.id}">Eliminar</button></div>` : ''}</div>
+      ${detalleControl(c)}</div>`).join('') : '<div class="card muted">Sin controles cargados.</div>';
+    panel.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      if (!await confirmar('¿Eliminar este control? No se puede deshacer.')) return;
+      try { await api('DELETE', `/pacientes/${id}/controles/${b.dataset.del}`); toast('Control eliminado'); vistaPaciente(id, 'controles'); } catch (e) { alert(e.message); }
+    });
+  }
+  if (tab === 'intercurrencias') {
+    panel.innerHTML = intercurrencias.length ? intercurrencias.map(i => `<div class="item">
+      <div class="fila"><div><b>${fmt(i.fecha)}</b> · ${esc(i.tipo)} ${badge(i.estado)} ${badge(i.origen)} <span class="muted">${esc(i.centro)} · ${esc(i.cargado_por_nombre)}</span></div>
+      <button class="btn chico sec noprint" data-upd="${i.id}">Actualizar</button></div>
+      <pre>${esc(i.descripcion)}</pre>
+      ${i.conducta ? `<div class="mt"><span class="muted">Conducta / evolución:</span><pre>${esc(i.conducta)}</pre></div>` : ''}
+      ${i.resuelta_fecha ? `<div class="muted mt">Resuelta el ${fmt(i.resuelta_fecha)}</div>` : ''}</div>`).join('') : '<div class="card muted">Sin intercurrencias registradas.</div>';
+    panel.querySelectorAll('[data-upd]').forEach(b => b.onclick = () => modalActualizarInter(id, intercurrencias.find(i => i.id == b.dataset.upd)));
+  }
+  if (tab === 'turnos') panel.innerHTML = tablaTurnos(turnos, false);
+  if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'));
+}
+
+function detalleControl(c) {
+  let h = '';
+  for (const [grupo, campos] of LAB) {
+    const vals = campos.filter(([k]) => c.lab[k] != null);
+    if (vals.length) h += `<div class="mt"><b>${grupo}:</b> ${vals.map(([k, l, u]) => `${l} <b>${c.lab[k]}</b> ${u}`).join(' · ')}</div>`;
+  }
+  const eco = ECO.filter(([k]) => c.eco[k]);
+  if (eco.length || c.eco.observaciones) {
+    h += `<div class="mt"><b>Ecografía abdominal:</b> ${eco.map(([k, l]) => `${l}: <span class="${c.eco[k] === 'Anormal' ? 'anormal' : ''}">${c.eco[k]}</span>`).join(' · ')}
+      ${c.eco.bazo_cm != null ? ` · Tamaño del bazo: <b>${c.eco.bazo_cm} cm</b>` : ''}
+      ${c.eco.observaciones ? `<pre>${esc(c.eco.observaciones)}</pre>` : ''}</div>`;
+  }
+  if (c.observaciones) h += `<div class="mt"><b>Observaciones:</b><pre>${esc(c.observaciones)}</pre></div>`;
+  return h;
+}
+
+function tablaEvolucion(controles) {
+  if (!controles.length) return '<div class="card muted">Todavía no hay controles. Use “+ Nuevo control” para cargar el primero.</div>';
+  const cols = controles.slice(0, 30); // más recientes primero
+  let filas = '';
+  for (const [grupo, campos] of LAB) {
+    const usados = campos.filter(([k]) => cols.some(c => c.lab[k] != null));
+    if (!usados.length) continue;
+    filas += `<tr class="sec"><td colspan="${cols.length + 1}">${grupo}</td></tr>`;
+    filas += usados.map(([k, l, u]) => `<tr><td>${l} <span class="unidad">${u}</span></td>${cols.map(c => `<td>${c.lab[k] != null ? c.lab[k] : ''}</td>`).join('')}</tr>`).join('');
+  }
+  const ecoUsados = ECO.filter(([k]) => cols.some(c => c.eco[k]));
+  if (ecoUsados.length || cols.some(c => c.eco.bazo_cm != null)) {
+    filas += `<tr class="sec"><td colspan="${cols.length + 1}">Ecografía abdominal</td></tr>`;
+    filas += ecoUsados.map(([k, l]) => `<tr><td>${l}</td>${cols.map(c => `<td>${c.eco[k] ? `<span class="badge ${claseBadge(c.eco[k])}">${c.eco[k]}</span>` : ''}</td>`).join('')}</tr>`).join('');
+    if (cols.some(c => c.eco.bazo_cm != null)) filas += `<tr><td>Tamaño del bazo <span class="unidad">cm</span></td>${cols.map(c => `<td>${c.eco.bazo_cm != null ? c.eco.bazo_cm : ''}</td>`).join('')}</tr>`;
+  }
+  return `<div class="tabla-scroll"><table class="evol"><thead><tr><th>Parámetro</th>
+    ${cols.map(c => `<th>${fmt(c.fecha)}<br><span class="badge ${claseBadge(c.origen)}">${c.origen === 'Garrahan' ? 'Garrahan' : esc(c.centro)}</span></th>`).join('')}
+    </tr></thead><tbody>${filas}</tbody></table></div>
+    <p class="muted">Columnas ordenadas de la más reciente a la más antigua. Azul = control Garrahan · Verde = control provincial.</p>`;
+}
+
+// ============================================================ Nuevo control
+async function vistaFormControl(id, cid) {
+  const datos = await api('GET', '/pacientes/' + id), p = datos.paciente;
+  const c = cid ? datos.controles.find(x => String(x.id) === String(cid)) : null;
+  if (cid && !c) throw new Error('Control no encontrado');
+  const origen = c ? c.origen : (ME.esGarrahan ? 'Garrahan' : 'Provincia');
+  const lugarOrigen = ME.elegirOrigen ? `
+      <fieldset class="grupo"><legend>¿De dónde son estos datos?</legend><div class="grid">
+        <div><label>Origen *</label><select name="origen" id="origen">${opciones(['Garrahan', 'Provincia'], origen)}</select></div>
+        <div id="c-prov"><label>Provincia / país</label><select name="centro">${opciones(CAT.JURISDICCIONES, c && c.origen === 'Provincia' ? c.centro : p.provincia)}</select></div>
+      </div></fieldset>`
+    : `<p>Origen del control: ${badge(origen)} <span class="muted">${esc(c ? c.centro : ME.centro)}${c ? '' : ' (se asigna automáticamente según su usuario)'}</span></p>`;
+  $('#app').innerHTML = `
+    <h1>${c ? 'Editar control' : 'Nuevo control'} — ${esc(p.apellido)}, ${esc(p.nombre)}</h1>
+    <form id="f" class="card">
+      ${lugarOrigen}
+      <div class="grid"><div><label>Fecha del control *</label><input type="date" name="fecha" required max="${hoy()}" value="${esc(c ? c.fecha : hoy())}"></div></div>
+      <h2>Laboratorio</h2><p class="muted">Cargue solo los valores disponibles; los campos vacíos no se guardan.</p>
+      ${LAB.map(([grupo, campos]) => `<fieldset class="grupo"><legend>${grupo}</legend><div class="grid chica">
+        ${campos.map(([k, l, u]) => `<div><label>${l} <span class="unidad">${u}</span></label><input name="lab.${k}" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*"></div>`).join('')}
+      </div></fieldset>`).join('')}
+      <h2>Ecografía abdominal</h2>
+      <fieldset class="grupo"><legend>Hallazgos</legend>
+        ${ECO.map(([k, l]) => `<div class="eco-fila"><span>${l}</span><div class="seg">
+          <input type="radio" name="eco.${k}" id="${k}-n" value="Normal"><label class="n" for="${k}-n">Normal</label>
+          <input type="radio" name="eco.${k}" id="${k}-a" value="Anormal"><label class="a" for="${k}-a">Anormal</label>
+          <input type="radio" name="eco.${k}" id="${k}-x" value="" checked><label class="x" for="${k}-x">No evaluado</label>
+        </div></div>`).join('')}
+        <div class="grid mt"><div><label>Tamaño del bazo <span class="unidad">cm</span></label><input name="eco.bazo_cm" inputmode="decimal"></div>
+        <div class="ancho"><label>Detalle de hallazgos anormales (Doppler, dilatación, colecciones, etc.)</label><textarea name="eco.observaciones"></textarea></div></div>
+      </fieldset>
+      <h2>Observaciones generales</h2>
+      <textarea name="observaciones" placeholder="Examen físico, peso/talla, cambios de medicación, plan…"></textarea>
+      <div class="acciones mt"><button class="btn" type="submit">Guardar control</button><a class="btn sec" href="#/paciente/${id}${c ? '/controles' : ''}">Cancelar</a></div>
+    </form>`;
+  if ($('#origen')) { const upd = () => $('#c-prov').classList.toggle('hidden', $('#origen').value !== 'Provincia'); $('#origen').onchange = upd; upd(); }
+  if (c) { // completar con los valores guardados
+    const f = $('#f');
+    for (const [k, v] of Object.entries(c.lab || {})) if (f.elements['lab.' + k]) f.elements['lab.' + k].value = v;
+    for (const [k, v] of Object.entries(c.eco || {})) {
+      const el = f.elements['eco.' + k];
+      if (!el) continue;
+      if (el instanceof RadioNodeList) { const r = [...el].find(x => x.value === v); if (r) r.checked = true; } else el.value = v;
+    }
+    f.elements.observaciones.value = c.observaciones || '';
+  }
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const d = { lab: {}, eco: {} };
+    for (const [k, v] of new FormData(e.target).entries()) {
+      if (k.startsWith('lab.')) d.lab[k.slice(4)] = v;
+      else if (k.startsWith('eco.')) d.eco[k.slice(4)] = v;
+      else d[k] = v;
+    }
+    try {
+      await api(c ? 'PUT' : 'POST', `/pacientes/${id}/controles` + (c ? '/' + c.id : ''), d);
+      toast('Control guardado'); R.hash = '#/paciente/' + id + (c ? '/controles' : '');
+    }
+    catch (err) { mostrarError(e.target, err); }
+  };
+}
+
+// ============================================================ Intercurrencias
+function modalIntercurrencia(id) {
+  modal(`<h2>Nueva intercurrencia</h2><form id="fm">
+    <div class="grid"><div><label>Fecha *</label><input type="date" name="fecha" required max="${hoy()}" value="${hoy()}"></div>
+    <div><label>Tipo *</label><select name="tipo" required>${opciones(CAT.TIPOS_INTERCURRENCIA)}</select></div></div>
+    <div class="mt"><label>Descripción *</label><textarea name="descripcion" required placeholder="Cuadro clínico, laboratorio relevante…"></textarea></div>
+    <div class="mt"><label>Conducta inicial</label><textarea name="conducta"></textarea></div>
+    <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+  $('#fm').onsubmit = async e => {
+    e.preventDefault();
+    try { await api('POST', `/pacientes/${id}/intercurrencias`, formData(e.target)); cerrarModal(); toast('Intercurrencia registrada'); vistaPaciente(id, 'intercurrencias'); }
+    catch (err) { mostrarError(e.target, err); }
+  };
+}
+function modalActualizarInter(id, i) {
+  modal(`<h2>Actualizar intercurrencia</h2><p class="muted">${fmt(i.fecha)} · ${esc(i.tipo)}</p><form id="fm">
+    <div><label>Agregar evolución / conducta (queda firmada con su nombre y centro)</label><textarea name="conducta_agregada"></textarea></div>
+    <div class="mt"><label>Estado</label><select name="estado">${opciones(['Abierta', 'Resuelta'], i.estado)}</select></div>
+    <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+  $('#fm').onsubmit = async e => {
+    e.preventDefault();
+    try { await api('PUT', `/pacientes/${id}/intercurrencias/${i.id}`, formData(e.target)); cerrarModal(); toast('Actualizada'); vistaPaciente(id, 'intercurrencias'); }
+    catch (err) { mostrarError(e.target, err); }
+  };
+}
+
+// ============================================================ Turnos
+function modalTurno(id) {
+  modal(`<h2>Solicitar turno en Garrahan</h2><form id="fm">
+    <div><label>Comentario (opcional)</label><textarea name="motivo" placeholder="Ej: control anual"></textarea></div>
+    <div class="acciones mt"><button class="btn" type="submit">Enviar solicitud</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+  $('#fm').onsubmit = async e => {
+    e.preventDefault();
+    try { await api('POST', `/pacientes/${id}/turnos`, formData(e.target)); cerrarModal(); toast('Turno solicitado'); vistaPaciente(id, 'turnos'); }
+    catch (err) { mostrarError(e.target, err); }
+  };
+}
+
+function tablaTurnos(turnos, conPaciente) {
+  if (!turnos.length) return '<div class="card muted">No hay turnos.</div>';
+  return `<div class="tabla-scroll"><table><thead><tr>${conPaciente ? '<th>Paciente</th><th>Provincia</th>' : ''}<th>Solicitado</th><th>Comentario</th><th>Estado</th><th>Turno asignado</th><th class="noprint"></th></tr></thead><tbody>
+  ${turnos.map(t => `<tr>
+    ${conPaciente ? `<td><a href="#/paciente/${t.patient_id}">${esc(t.apellido)}, ${esc(t.nombre)}</a><br><span class="muted">DNI ${esc(t.dni)}</span></td><td>${esc(t.provincia)}</td>` : ''}
+    <td>${fmt(t.creado)}<br><span class="muted">${esc(t.solicitado_por_nombre)} (${esc(t.solicitado_por_centro)})</span></td>
+    <td>${esc(t.motivo)}</td><td>${badge(t.estado)}</td>
+    <td>${t.fecha_asignada ? '<b>' + fmt(t.fecha_asignada.replace('T', ' ')) + '</b>' : ''}${t.respuesta ? `<br><span class="muted">${esc(t.respuesta)}</span>` : ''}${t.gestionado_por_nombre ? `<br><span class="muted">por ${esc(t.gestionado_por_nombre)}</span>` : ''}</td>
+    <td class="noprint">${['Solicitado', 'Asignado'].includes(t.estado) ? `<div class="acciones">
+      ${ME.esGarrahan ? `<button class="btn chico" data-asignar="${t.id}">${t.estado === 'Asignado' ? 'Reprogramar' : 'Asignar'}</button>` : ''}
+      ${ME.esGarrahan && t.estado === 'Asignado' ? `<button class="btn chico verde" data-estado="Realizado" data-id="${t.id}">Realizado</button>` : ''}
+      <button class="btn chico sec" data-estado="Cancelado" data-id="${t.id}">Cancelar</button></div>` : ''}</td>
+  </tr>`).join('')}</tbody></table></div>`;
+}
+function enlazarTurnos(cont, recargar) {
+  cont.querySelectorAll('[data-estado]').forEach(b => b.onclick = async () => {
+    if (b.dataset.estado === 'Cancelado' && !await confirmar('¿Cancelar este turno?')) return;
+    try { await api('PUT', '/turnos/' + b.dataset.id, { estado: b.dataset.estado }); toast('Turno actualizado'); recargar(); } catch (e) { alert(e.message); }
+  });
+  cont.querySelectorAll('[data-asignar]').forEach(b => b.onclick = () => {
+    modal(`<h2>Asignar turno</h2><form id="fm">
+      <div><label>Fecha y hora *</label><input type="datetime-local" name="fecha_asignada" required></div>
+      <div class="mt"><label>Indicaciones para el equipo provincial / familia</label><textarea name="respuesta" placeholder="Lugar, ayuno, estudios a traer…"></textarea></div>
+      <div class="acciones mt"><button class="btn" type="submit">Asignar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+    $('#fm').onsubmit = async e => {
+      e.preventDefault();
+      try { await api('PUT', '/turnos/' + b.dataset.asignar, { estado: 'Asignado', ...formData(e.target) }); cerrarModal(); toast('Turno asignado'); recargar(); }
+      catch (err) { mostrarError(e.target, err); }
+    };
+  });
+}
+async function vistaTurnos() {
+  $('#app').innerHTML = `<div class="fila"><div><h1>Turnos</h1><div class="muted">${ME.esGarrahan ? 'Solicitudes de toda la red. Primero las pendientes de asignar.' : 'Solicitudes de pacientes de ' + esc(ME.centro)}</div></div>
+    <select id="est" class="noprint"><option value="">Todos los estados</option>${opciones(CAT.ESTADOS_TURNO, 'Solicitado')}</select></div>
+    <p class="muted">Para solicitar un turno nuevo, ingrese a la ficha del paciente → “Solicitar turno”.</p><div id="lista" class="mt"></div>`;
+  const cargar = async () => {
+    const ts = await api('GET', '/turnos?estado=' + encodeURIComponent($('#est').value));
+    $('#lista').innerHTML = tablaTurnos(ts, true); enlazarTurnos($('#lista'), cargar);
+  };
+  $('#est').onchange = cargar;
+  await cargar();
+}
+
+// ============================================================ Usuarios (admin)
+async function vistaUsuarios() {
+  const us = await api('GET', '/usuarios');
+  $('#app').innerHTML = `<div class="fila"><h1>Usuarios</h1><button class="btn" id="nuevo">+ Nuevo usuario</button></div>
+    <div class="tabla-scroll mt"><table><thead><tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Centro</th><th>Estado</th><th></th></tr></thead><tbody>
+    ${us.map(u => `<tr><td>${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc({ admin: 'Administrador (Garrahan)', garrahan: 'Médico/a Garrahan', provincial: 'Médico/a provincial' }[u.rol])}</td>
+      <td>${esc(u.centro)}</td><td>${u.activo ? (u.debe_cambiar ? badge('Pendiente 1er ingreso') : badge('Activo')) : badge('Inactivo')}</td>
+      <td><div class="acciones"><button class="btn chico sec" data-reset="${u.id}">Restablecer contraseña</button>
+      ${u.id !== ME.id ? `<button class="btn chico ${u.activo ? 'peligro' : 'verde'}" data-act="${u.id}" data-v="${u.activo ? 0 : 1}">${u.activo ? 'Desactivar' : 'Activar'}</button>` : ''}</div></td></tr>`).join('')}
+    </tbody></table></div>`;
+  const mostrarClave = (email, clave) => modal(`<h2>Contraseña temporal</h2><div class="ok">Comunique esta contraseña a <b>${esc(email)}</b> por un canal seguro. Se le pedirá cambiarla en el primer ingreso. No volverá a mostrarse.</div>
+    <p class="mt"><span class="clave">${esc(clave)}</span></p><div class="acciones mt"><button class="btn" data-cerrar>Listo</button></div>`);
+  $('#nuevo').onclick = () => {
+    modal(`<h2>Nuevo usuario</h2><form id="fm">
+      <div><label>Nombre y apellido *</label><input name="nombre" required></div>
+      <div class="mt"><label>Email *</label><input type="email" name="email" required></div>
+      <div class="mt"><label>Rol *</label><select name="rol" id="rol">
+        <option value="provincial">Médico/a provincial</option><option value="garrahan">Médico/a Garrahan (TH)</option><option value="admin">Administrador (Garrahan)</option></select></div>
+      <div class="mt" id="c-centro"><label>Provincia / país *</label><select name="centro"><option value="">Seleccionar…</option>${opciones(CAT.JURISDICCIONES)}</select></div>
+      <div class="acciones mt"><button class="btn" type="submit">Crear</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+    $('#rol').onchange = () => $('#c-centro').classList.toggle('hidden', $('#rol').value !== 'provincial');
+    $('#fm').onsubmit = async e => {
+      e.preventDefault(); const d = formData(e.target);
+      try { const r = await api('POST', '/usuarios', d); await vistaUsuarios(); mostrarClave(d.email, r.password_temporal); } catch (err) { mostrarError(e.target, err); }
+    };
+  };
+  document.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
+    const u = us.find(x => x.id == b.dataset.reset);
+    if (!await confirmar(`¿Restablecer la contraseña de ${u.email}?`)) return;
+    try { const r = await api('POST', `/usuarios/${u.id}/reset`); await vistaUsuarios(); mostrarClave(u.email, r.password_temporal); } catch (e) { alert(e.message); }
+  });
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    try { await api('POST', `/usuarios/${b.dataset.act}/activo`, { activo: b.dataset.v === '1' }); vistaUsuarios(); } catch (e) { alert(e.message); }
+  });
+}
+async function vistaAuditoria() {
+  const rs = await api('GET', '/auditoria');
+  $('#app').innerHTML = `<h1>Auditoría</h1><p class="muted">Últimos 500 eventos (ingresos, accesos a fichas, cargas y modificaciones).</p>
+    <div class="tabla-scroll"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>
+    ${rs.map(r => `<tr><td>${fmt(r.fecha)}</td><td>${esc(r.nombre || '—')}<br><span class="muted">${esc(r.email || '')}</span></td><td>${esc(r.accion)}</td><td>${esc(r.detalle || '')}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+</script>
+</body>
+</html>

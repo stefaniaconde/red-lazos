@@ -336,9 +336,8 @@ app.put('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
 
 // ---------------------------------------------------------------- Controles
 const origenDe = req => (req.esGarrahan ? 'Garrahan' : 'Provincia');
-app.post('/api/pacientes/:pid/controles', cargarPaciente, async (req, res) => {
-  const b = req.body;
-  if (!fechaOk(b.fecha)) return res.status(400).json({ error: 'Fecha de control inválida' });
+function leerControl(b) {
+  if (!fechaOk(b.fecha)) return ['Fecha de control inválida'];
   const lab = {};
   for (const k of LAB_CAMPOS) { const v = num((b.lab || {})[k]); if (v !== null) lab[k] = v; }
   const eco = {};
@@ -346,11 +345,26 @@ app.post('/api/pacientes/:pid/controles', cargarPaciente, async (req, res) => {
   const bazo_cm = num((b.eco || {}).bazo_cm); if (bazo_cm !== null) eco.bazo_cm = bazo_cm;
   const ecoObs = txt((b.eco || {}).observaciones, 1000); if (ecoObs) eco.observaciones = ecoObs;
   if (!Object.keys(lab).length && !Object.keys(eco).length && !txt(b.observaciones))
-    return res.status(400).json({ error: 'El control está vacío: cargue al menos un valor' });
+    return ['El control está vacío: cargue al menos un valor'];
+  return [null, { fecha: b.fecha, lab: JSON.stringify(lab), eco: JSON.stringify(eco), observaciones: txt(b.observaciones, 3000) }];
+}
+app.post('/api/pacientes/:pid/controles', cargarPaciente, async (req, res) => {
+  const [err, c] = leerControl(req.body);
+  if (err) return res.status(400).json({ error: err });
   const r = await run('INSERT INTO controles (patient_id,fecha,origen,centro,lab,eco,observaciones,cargado_por) VALUES (?,?,?,?,?,?,?,?) RETURNING id',
-    req.paciente.id, b.fecha, origenDe(req), req.user.centro, JSON.stringify(lab), JSON.stringify(eco), txt(b.observaciones, 3000), req.user.id);
+    req.paciente.id, c.fecha, origenDe(req), req.user.centro, c.lab, c.eco, c.observaciones, req.user.id);
   await audit(req, 'crear_control', 'paciente=' + req.paciente.id);
   res.json({ ok: true, id: r.rows[0].id });
+});
+app.put('/api/pacientes/:pid/controles/:id', cargarPaciente, async (req, res) => {
+  const c = await one('SELECT * FROM controles WHERE id=? AND patient_id=?', Number(req.params.id) || 0, req.paciente.id);
+  if (!c) return res.status(404).json({ error: 'No encontrado' });
+  if (c.cargado_por !== req.user.id && req.user.rol !== 'admin') return res.status(403).json({ error: 'Solo quien cargó el control puede modificarlo' });
+  const [err, n] = leerControl(req.body);
+  if (err) return res.status(400).json({ error: err });
+  await run('UPDATE controles SET fecha=?, lab=?, eco=?, observaciones=? WHERE id=?', n.fecha, n.lab, n.eco, n.observaciones, c.id);
+  await audit(req, 'editar_control', `paciente=${req.paciente.id} antes: fecha=${c.fecha} datos=${c.lab}${c.eco}`);
+  res.json({ ok: true });
 });
 app.delete('/api/pacientes/:pid/controles/:id', cargarPaciente, async (req, res) => {
   const c = await one('SELECT * FROM controles WHERE id=? AND patient_id=?', Number(req.params.id) || 0, req.paciente.id);

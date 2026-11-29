@@ -189,4 +189,3 @@ document.addEventListener('click', e => {
 });
 const _aviso = m => toast(m);
 window.alert = _aviso;
-window.confirm = () => true;
