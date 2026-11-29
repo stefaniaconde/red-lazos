@@ -172,7 +172,7 @@ const num = v => (v === '' || v == null ? null : (isFinite(Number(String(v).repl
 const hoy = () => new Date().toISOString().slice(0, 10);
 const esDuplicado = e => e && e.code === '23505';
 
-const LAB_CAMPOS = ['bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas',
+const LAB_CAMPOS = ['peso', 'talla', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas',
   'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
 const ECO_CAMPOS = ['arteria_hepatica', 'vena_porta', 'vsh', 'via_biliar', 'liquido_libre', 'bazo'];
 const ECO_VALORES = ['Normal', 'Anormal'];

@@ -62,6 +62,7 @@ function mostrarError(form, e) {
 
 // ============================================================ Definición de campos clínicos
 const LAB = [
+  ['Peso y talla', [['peso', 'Peso', 'kg'], ['talla', 'Talla', 'cm']]],
   ['Hepatograma', [['bt', 'Bilirrubina total', 'mg/dL'], ['bd', 'Bilirrubina directa', 'mg/dL'], ['got', 'GOT / AST', 'U/L'], ['gpt', 'GPT / ALT', 'U/L'], ['fal', 'FAL', 'U/L'], ['ggt', 'GGT', 'U/L'], ['rin', 'RIN', '']]],
   ['Albúmina', [['albumina', 'Albúmina', 'g/dL']]],
   ['Hemograma', [['hb', 'Hemoglobina', 'g/dL'], ['hto', 'Hematocrito', '%'], ['gb', 'Glóbulos blancos', '/mm³'], ['neutrofilos', 'Neutrófilos', '/mm³'], ['linfocitos', 'Linfocitos', '/mm³'], ['plaquetas', 'Plaquetas', '/mm³']]],

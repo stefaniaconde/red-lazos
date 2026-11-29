@@ -212,7 +212,7 @@ const DEMO = (() => {
   const clone = o => JSON.parse(JSON.stringify(o));
   const fechaOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
   const num = v => (v === '' || v == null ? null : (isFinite(Number(String(v).replace(',', '.'))) ? Number(String(v).replace(',', '.')) : null));
-  const LAB_CAMPOS = ['bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas', 'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
+  const LAB_CAMPOS = ['peso', 'talla', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas', 'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
   const ECO_CAMPOS = ['arteria_hepatica', 'vena_porta', 'vsh', 'via_biliar', 'liquido_libre', 'bazo'];
   let nextId = 100;
 
@@ -393,6 +393,7 @@ function mostrarError(form, e) {
 
 // ============================================================ Definición de campos clínicos
 const LAB = [
+  ['Peso y talla', [['peso', 'Peso', 'kg'], ['talla', 'Talla', 'cm']]],
   ['Hepatograma', [['bt', 'Bilirrubina total', 'mg/dL'], ['bd', 'Bilirrubina directa', 'mg/dL'], ['got', 'GOT / AST', 'U/L'], ['gpt', 'GPT / ALT', 'U/L'], ['fal', 'FAL', 'U/L'], ['ggt', 'GGT', 'U/L'], ['rin', 'RIN', '']]],
   ['Albúmina', [['albumina', 'Albúmina', 'g/dL']]],
   ['Hemograma', [['hb', 'Hemoglobina', 'g/dL'], ['hto', 'Hematocrito', '%'], ['gb', 'Glóbulos blancos', '/mm³'], ['neutrofilos', 'Neutrófilos', '/mm³'], ['linfocitos', 'Linfocitos', '/mm³'], ['plaquetas', 'Plaquetas', '/mm³']]],
