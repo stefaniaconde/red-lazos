@@ -126,6 +126,8 @@ tr.clic:hover td { background: #f3f8fc; }
 .flex1 { flex: 1; min-width: 220px; }
 .login .btn { width: 100%; }
 .nw { white-space: nowrap; }
+.chk-linea { display: flex; gap: .4rem; align-items: center; color: var(--texto); font-size: .92rem; }
+.chk-linea input { width: auto; }
 
 #b-print { display: none; }
 .pie { max-width: 1200px; margin: 0 auto; padding: 0 1.2rem 1.5rem; font-size: .82rem; color: var(--gris); }
@@ -314,6 +316,22 @@ const STORE = (() => {
         solicitado_por: me.id, gestionado_por: null, creado: ahora() });
       return { ok: true };
     }
+    if (path === '/agenda' && method === 'GET')
+      return (await lista('agenda')).sort((x, y) => (x.nombre || '').localeCompare(y.nombre || '', 'es'));
+    if (path === '/agenda' && method === 'POST') {
+      const wa = String(b.wa || '').replace(/\D/g, '');
+      if (wa.length < 10) err(400, 'Teléfono inválido');
+      const datos = { nombre: txt(b.nombre, 150) || 'Sin nombre', telefono: txt(b.telefono, 40), wa, provincia: CAT.JURISDICCIONES.includes(b.provincia) ? b.provincia : '' };
+      const ya = await deUno('agenda', 'wa', wa);
+      if (ya.length) { await guardar('agenda', ya[0].id, Object.assign({}, ya[0], datos, { actualizado: ahora() })); return { ok: true, id: ya[0].id }; }
+      return { ok: true, id: await nuevo('agenda', Object.assign(datos, { creado: ahora() })) };
+    }
+    if ((m = path.match(/^\/agenda\/([\w-]+)$/)) && method === 'DELETE') { await borrar('agenda', m[1]); return { ok: true }; }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/referente$/))) {
+      const p = await getP(m[1]); const wa = String(b.wa || '').replace(/\D/g, '');
+      if (wa) await guardar('pacientes', p.id, Object.assign({}, p, { referente_tel: wa }));
+      return { ok: true };
+    }
     if (path === '/turnos') {
       const est = q.get('estado') || '';
       const [ts, ps] = await Promise.all([lista('turnos'), lista('pacientes')]);
@@ -431,7 +449,7 @@ function renderNav() {
   top.classList.remove('hidden');
   const h = R.hash;
   const link = (href, txt) => `<a href="${href}" class="${h.startsWith(href) ? 'activo' : ''}">${txt}</a>`;
-  $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
+  $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') + link('#/agenda', 'Agenda') +
     (ME.rol === 'admin' ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
 
     `<span class="usuario">${esc(ME.nombre)} · ${esc(ME.centro)}</span>`;
@@ -446,6 +464,7 @@ const rutas = [
   [/^#\/paciente\/([\w-]+)\/control(?:\/([\w-]+))?$/, m => vistaFormControl(m[1], m[2])],
   [/^#\/paciente\/([\w-]+)(?:\/(\w+))?$/, m => vistaPaciente(m[1], m[2])],
   [/^#\/turnos$/, vistaTurnos],
+  [/^#\/agenda$/, vistaAgenda],
   [/^#\/usuarios$/, vistaUsuarios],
   [/^#\/auditoria$/, vistaAuditoria]
 ];
@@ -626,7 +645,7 @@ async function vistaPaciente(id, tab) {
     <div id="panel"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => R.replace('#/paciente/' + id + '/' + b.dataset.tab) || vistaPaciente(id, b.dataset.tab));
   $('#b-print').onclick = () => window.print();
-  $('#b-turno').onclick = () => modalTurno(id);
+  $('#b-turno').onclick = () => modalTurno(p);
 
   const panel = $('#panel');
   if (tab === 'evolucion') panel.innerHTML = tablaEvolucion(controles);
@@ -641,7 +660,7 @@ async function vistaPaciente(id, tab) {
     });
   }
   if (tab === 'turnos') panel.innerHTML = tablaTurnos(turnos, false);
-  if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'));
+  if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'), turnos, p);
   if (AVISO) {
     const c = AVISO; AVISO = null;
     modal(`<h2>Control guardado</h2><p>Avisale al equipo de Lazos que cargaste este control:</p>
@@ -752,13 +771,21 @@ async function vistaFormControl(id, cid) {
 }
 
 // ============================================================ Turnos
-function modalTurno(id) {
+function modalTurno(p) {
+  const id = p.id;
   modal(`<h2>Solicitar turno en Garrahan</h2><form id="fm">
     <div><label>Comentario (opcional)</label><textarea name="motivo" placeholder="Ej: control anual"></textarea></div>
     <div class="acciones mt"><button class="btn" type="submit">Enviar solicitud</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
   $('#fm').onsubmit = async e => {
     e.preventDefault();
-    try { await api('POST', `/pacientes/${id}/turnos`, formData(e.target)); cerrarModal(); toast('Turno solicitado'); vistaPaciente(id, 'turnos'); }
+    try {
+      const d = formData(e.target);
+      await api('POST', `/pacientes/${id}/turnos`, d);
+      await vistaPaciente(id, 'turnos');
+      modal(`<h2>Turno solicitado</h2><p>¿Querés avisarle al médico referente por WhatsApp?</p>
+        <div class="acciones mt"><button class="btn verde" id="b-ref">Enviar a médico referente</button><button class="btn sec" data-cerrar>Ahora no</button></div>`);
+      $('#b-ref').onclick = () => modalReferente(p, { estado: 'Solicitado', motivo: d.motivo });
+    }
     catch (err) { mostrarError(e.target, err); }
   };
 }
@@ -768,16 +795,21 @@ function tablaTurnos(turnos, conPaciente) {
   return `<div class="tabla-scroll"><table><thead><tr>${conPaciente ? '<th>Paciente</th><th>Provincia</th>' : ''}<th>Solicitado</th><th>Comentario</th><th>Estado</th><th>Turno asignado</th><th class="noprint"></th></tr></thead><tbody>
   ${turnos.map(t => `<tr>
     ${conPaciente ? `<td><a href="#/paciente/${t.patient_id}">${esc(t.apellido)}, ${esc(t.nombre)}</a><br><span class="muted">DNI ${esc(t.dni)}</span></td><td>${esc(t.provincia)}</td>` : ''}
-    <td>${fmt(t.creado)}<br><span class="muted">${esc(t.solicitado_por_nombre)} (${esc(t.solicitado_por_centro)})</span></td>
+    <td>${fmt(t.creado)}<br><span class="muted">${esc(t.solicitado_por_nombre)}${t.solicitado_por_centro ? ' (' + esc(t.solicitado_por_centro) + ')' : ''}</span></td>
     <td>${esc(t.motivo)}</td><td>${badge(t.estado)}</td>
     <td>${t.fecha_asignada ? '<b>' + fmt(t.fecha_asignada.replace('T', ' ')) + '</b>' : ''}${t.respuesta ? `<br><span class="muted">${esc(t.respuesta)}</span>` : ''}${t.gestionado_por_nombre ? `<br><span class="muted">por ${esc(t.gestionado_por_nombre)}</span>` : ''}</td>
     <td class="noprint">${['Solicitado', 'Asignado'].includes(t.estado) ? `<div class="acciones">
       ${ME.esGarrahan ? `<button class="btn chico" data-asignar="${t.id}">${t.estado === 'Asignado' ? 'Reprogramar' : 'Asignar'}</button>` : ''}
       ${ME.esGarrahan && t.estado === 'Asignado' ? `<button class="btn chico verde" data-estado="Realizado" data-id="${t.id}">Realizado</button>` : ''}
+      <button class="btn chico verde" data-ref="${t.id}">Enviar a médico referente</button>
       <button class="btn chico sec" data-estado="Cancelado" data-id="${t.id}">Cancelar</button></div>` : ''}</td>
   </tr>`).join('')}</tbody></table></div>`;
 }
-function enlazarTurnos(cont, recargar) {
+function enlazarTurnos(cont, recargar, turnos, paciente) {
+  cont.querySelectorAll('[data-ref]').forEach(b => b.onclick = async () => {
+    const t = turnos.find(x => String(x.id) === b.dataset.ref);
+    try { modalReferente(paciente || (await api('GET', '/pacientes/' + t.patient_id)).paciente, t); } catch (e) { alert(e.message); }
+  });
   cont.querySelectorAll('[data-estado]').forEach(b => b.onclick = async () => {
     if (b.dataset.estado === 'Cancelado' && !await confirmar('¿Cancelar este turno?')) return;
     try { await api('PUT', '/turnos/' + b.dataset.id, { estado: b.dataset.estado }); toast('Turno actualizado'); recargar(); } catch (e) { alert(e.message); }
@@ -800,10 +832,106 @@ async function vistaTurnos() {
     <p class="muted">Para solicitar un turno nuevo, ingrese a la ficha del paciente → “Solicitar turno”.</p><div id="lista" class="mt"></div>`;
   const cargar = async () => {
     const ts = await api('GET', '/turnos?estado=' + encodeURIComponent($('#est').value));
-    $('#lista').innerHTML = tablaTurnos(ts, true); enlazarTurnos($('#lista'), cargar);
+    $('#lista').innerHTML = tablaTurnos(ts, true); enlazarTurnos($('#lista'), cargar, ts);
   };
   $('#est').onchange = cargar;
   await cargar();
+}
+
+// ============================================================ Envío al médico referente y agenda
+// Convierte un teléfono escrito como sea a formato de WhatsApp (Argentina por defecto; +595 para Paraguay)
+function telWpp(tel) {
+  const t = String(tel || '').trim();
+  let d = t.replace(/\D/g, '');
+  if (!d) return '';
+  if (t.startsWith('+') || d.startsWith('00')) return d.replace(/^00/, '');
+  if (d.startsWith('549')) return d;
+  if (d.startsWith('54')) return '549' + d.slice(2);
+  if (d.startsWith('595')) return d;
+  d = d.replace(/^0/, '');
+  if (d.length === 12) { for (const n of [2, 3, 4]) if (d.substr(n, 2) === '15') { d = d.slice(0, n) + d.slice(n + 2); break; } }
+  return d.length === 10 ? '549' + d : '';
+}
+function mensajeReferente(p, t) {
+  const quien = `${p.apellido}, ${p.nombre}`;
+  if (t.estado === 'Asignado' && t.fecha_asignada)
+    return `Red Lazos: ${quien} tiene turno en el Hospital Garrahan el ${fmt(t.fecha_asignada.replace('T', ' '))}.` + (t.respuesta ? ` Indicaciones: ${t.respuesta}` : '');
+  return `Red Lazos: se solicitó un turno en el Hospital Garrahan para ${quien}.` + (t.motivo ? ` Motivo: ${t.motivo}.` : '') + ' Te avisamos la fecha cuando esté asignado.';
+}
+async function modalReferente(p, t) {
+  const agenda = await api('GET', '/agenda');
+  const norm = x => String(x || '').trim().toLowerCase();
+  const pre = agenda.find(a => p.referente_tel && a.wa === p.referente_tel) || agenda.find(a => p.medico_referente && norm(a.nombre) === norm(p.medico_referente));
+  modal(`<h2>Enviar a médico referente</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)}</p><form id="fm">
+    <div><label>Contacto</label><select id="ag-sel">
+      <option value="">+ Nuevo número…</option>
+      ${agenda.map(a => `<option value="${esc(a.id)}" ${pre && pre.id === a.id ? 'selected' : ''}>${esc(a.nombre)} · ${esc(a.telefono)}${a.provincia ? ' · ' + esc(a.provincia) : ''}</option>`).join('')}
+    </select></div>
+    <div id="ag-nuevo" class="mt">
+      <div class="grid"><div><label>Nombre del médico/a</label><input name="nombre" value="${esc(p.medico_referente)}"></div>
+      <div><label>Teléfono (WhatsApp)</label><input name="telefono" inputmode="tel" placeholder="Ej: 387 412 3456"></div></div>
+      <p class="muted">Con código de área, sin 0 ni 15. Para Paraguay empezá con +595.</p>
+      <label class="chk-linea"><input type="checkbox" id="ag-guardar" checked> Guardar en la agenda</label>
+    </div>
+    <div class="mt"><label>Mensaje</label><textarea id="ag-msg">${esc(mensajeReferente(p, t))}</textarea></div>
+    <div class="acciones mt"><a class="btn verde" id="ag-ir" target="_blank" rel="noopener" href="#">Abrir WhatsApp</a><button type="button" class="btn sec" data-cerrar>Cancelar</button></div>
+  </form>`);
+  const f = $('#fm'), sel = $('#ag-sel'), ir = $('#ag-ir');
+  const elegido = () => agenda.find(a => a.id === sel.value);
+  const numero = () => elegido() ? elegido().wa : telWpp(f.elements.telefono.value);
+  const actualizar = () => {
+    $('#ag-nuevo').classList.toggle('hidden', !!elegido());
+    const n = numero();
+    ir.href = n ? 'https://wa.me/' + n + '?text=' + encodeURIComponent($('#ag-msg').value) : '#';
+  };
+  sel.onchange = actualizar; f.oninput = actualizar; actualizar();
+  ir.onclick = e => {
+    const n = numero();
+    if (!n) { e.preventDefault(); mostrarError(f, new Error('Elegí un contacto o escribí un teléfono válido')); return; }
+    const c = elegido();
+    const guardarNuevo = !c && $('#ag-guardar').checked;
+    setTimeout(async () => {
+      try {
+        if (guardarNuevo) await api('POST', '/agenda', { nombre: f.elements.nombre.value || 'Sin nombre', telefono: f.elements.telefono.value, wa: n, provincia: p.provincia || '' });
+        if (p.id && p.referente_tel !== n) await api('POST', `/pacientes/${p.id}/referente`, { wa: n });
+      } catch (err) { /* el envío ya se abrió; si falla el guardado no se interrumpe */ }
+      cerrarModal(); toast(guardarNuevo ? 'Contacto guardado en la agenda' : 'Listo');
+    }, 0);
+  };
+}
+async function vistaAgenda() {
+  const ag = await api('GET', '/agenda');
+  $('#app').innerHTML = `<div class="fila"><div><h1>Agenda</h1><div class="muted">Médicos referentes. Se completa sola cada vez que enviás un turno a un número nuevo.</div></div>
+    <button class="btn" id="ag-add">+ Agregar contacto</button></div>
+    <div class="card fila mt"><input id="ag-q" class="flex1" placeholder="Buscar por nombre, teléfono o provincia…"></div>
+    <div id="ag-lista"></div>`;
+  const pintar = () => {
+    const q = $('#ag-q').value.toLowerCase();
+    const xs = ag.filter(a => (a.nombre + ' ' + a.telefono + ' ' + (a.provincia || '')).toLowerCase().includes(q));
+    $('#ag-lista').innerHTML = !xs.length ? '<div class="card muted">Todavía no hay contactos.</div>' : `<div class="tabla-scroll"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Provincia / país</th><th></th></tr></thead><tbody>
+      ${xs.map(a => `<tr><td>${esc(a.nombre)}</td><td class="nw">${esc(a.telefono)}</td><td>${esc(a.provincia || '')}</td>
+        <td><div class="acciones"><a class="btn chico verde" target="_blank" rel="noopener" href="https://wa.me/${esc(a.wa)}">WhatsApp</a>
+        <button class="btn chico peligro" data-borrar="${esc(a.id)}">Borrar</button></div></td></tr>`).join('')}</tbody></table></div>`;
+    document.querySelectorAll('[data-borrar]').forEach(b => b.onclick = async () => {
+      const a = ag.find(x => x.id === b.dataset.borrar);
+      if (!await confirmar(`¿Borrar a ${a.nombre} de la agenda?`)) return;
+      try { await api('DELETE', '/agenda/' + a.id); vistaAgenda(); } catch (e) { alert(e.message); }
+    });
+  };
+  $('#ag-q').oninput = pintar; pintar();
+  $('#ag-add').onclick = () => {
+    modal(`<h2>Nuevo contacto</h2><form id="fm">
+      <div><label>Nombre *</label><input name="nombre" required></div>
+      <div class="mt"><label>Teléfono (WhatsApp) *</label><input name="telefono" inputmode="tel" required placeholder="Ej: 387 412 3456"></div>
+      <p class="muted">Con código de área, sin 0 ni 15. Para Paraguay empezá con +595.</p>
+      <div class="mt"><label>Provincia / país</label><select name="provincia"><option value=""></option>${opciones(CAT.JURISDICCIONES)}</select></div>
+      <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+    $('#fm').onsubmit = async e => {
+      e.preventDefault(); const d = formData(e.target); d.wa = telWpp(d.telefono);
+      if (!d.wa) return mostrarError(e.target, new Error('Teléfono inválido: poné el código de área, sin 0 ni 15'));
+      try { await api('POST', '/agenda', d); cerrarModal(); toast('Contacto guardado'); vistaAgenda(); } catch (err) { mostrarError(e.target, err); }
+    };
+  };
 }
 
 // ============================================================ Usuarios (admin)

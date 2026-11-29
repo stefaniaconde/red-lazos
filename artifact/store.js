@@ -171,6 +171,22 @@ const STORE = (() => {
         solicitado_por: me.id, gestionado_por: null, creado: ahora() });
       return { ok: true };
     }
+    if (path === '/agenda' && method === 'GET')
+      return (await lista('agenda')).sort((x, y) => (x.nombre || '').localeCompare(y.nombre || '', 'es'));
+    if (path === '/agenda' && method === 'POST') {
+      const wa = String(b.wa || '').replace(/\D/g, '');
+      if (wa.length < 10) err(400, 'Teléfono inválido');
+      const datos = { nombre: txt(b.nombre, 150) || 'Sin nombre', telefono: txt(b.telefono, 40), wa, provincia: CAT.JURISDICCIONES.includes(b.provincia) ? b.provincia : '' };
+      const ya = await deUno('agenda', 'wa', wa);
+      if (ya.length) { await guardar('agenda', ya[0].id, Object.assign({}, ya[0], datos, { actualizado: ahora() })); return { ok: true, id: ya[0].id }; }
+      return { ok: true, id: await nuevo('agenda', Object.assign(datos, { creado: ahora() })) };
+    }
+    if ((m = path.match(/^\/agenda\/([\w-]+)$/)) && method === 'DELETE') { await borrar('agenda', m[1]); return { ok: true }; }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/referente$/))) {
+      const p = await getP(m[1]); const wa = String(b.wa || '').replace(/\D/g, '');
+      if (wa) await guardar('pacientes', p.id, Object.assign({}, p, { referente_tel: wa }));
+      return { ok: true };
+    }
     if (path === '/turnos') {
       const est = q.get('estado') || '';
       const [ts, ps] = await Promise.all([lista('turnos'), lista('pacientes')]);

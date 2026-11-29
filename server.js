@@ -74,6 +74,11 @@ CREATE TABLE IF NOT EXISTS auditoria (
   id SERIAL PRIMARY KEY, user_id INTEGER, accion TEXT NOT NULL, detalle TEXT,
   fecha TEXT NOT NULL DEFAULT (${NOW})
 );
+CREATE TABLE IF NOT EXISTS agenda (
+  id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT, wa TEXT NOT NULL UNIQUE, provincia TEXT,
+  creado TEXT NOT NULL DEFAULT (${NOW})
+);
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS referente_tel TEXT;
 CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, uid INTEGER, data TEXT NOT NULL, expira BIGINT NOT NULL);
 `;
 
@@ -427,6 +432,30 @@ app.put('/api/turnos/:id', async (req, res) => {
   await run(`UPDATE turnos SET estado=?, fecha_asignada=?, respuesta=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`,
     estado, fa || null, txt(req.body.respuesta, 2000) || t.respuesta, req.user.id, t.id);
   await audit(req, 'turno_' + estado.toLowerCase(), 'id=' + t.id);
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- Agenda de médicos referentes
+app.get('/api/agenda', async (req, res) =>
+  res.json((await all('SELECT * FROM agenda ORDER BY nombre')).map(a => ({ ...a, id: String(a.id) }))));
+app.post('/api/agenda', async (req, res) => {
+  const wa = String(req.body.wa || '').replace(/\D/g, '');
+  if (wa.length < 10 || wa.length > 15) return res.status(400).json({ error: 'Teléfono inválido' });
+  const prov = JURISDICCIONES.includes(req.body.provincia) ? req.body.provincia : '';
+  const r = await run(`INSERT INTO agenda (nombre,telefono,wa,provincia) VALUES (?,?,?,?)
+    ON CONFLICT (wa) DO UPDATE SET nombre=EXCLUDED.nombre, telefono=EXCLUDED.telefono, provincia=EXCLUDED.provincia RETURNING id`,
+    txt(req.body.nombre, 150) || 'Sin nombre', txt(req.body.telefono, 40), wa, prov);
+  await audit(req, 'agenda_guardar', wa);
+  res.json({ ok: true, id: String(r.rows[0].id) });
+});
+app.delete('/api/agenda/:id', async (req, res) => {
+  await run('DELETE FROM agenda WHERE id=?', Number(req.params.id) || 0);
+  await audit(req, 'agenda_borrar', String(req.params.id));
+  res.json({ ok: true });
+});
+app.post('/api/pacientes/:pid/referente', cargarPaciente, async (req, res) => {
+  const wa = String(req.body.wa || '').replace(/\D/g, '');
+  if (wa) await run('UPDATE patients SET referente_tel=? WHERE id=?', wa, req.paciente.id);
   res.json({ ok: true });
 });
 

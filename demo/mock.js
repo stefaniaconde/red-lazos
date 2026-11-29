@@ -51,6 +51,7 @@ const DEMO = (() => {
     { id: 3, patient_id: 2, motivo: 'Control anual post-TH.', prioridad: 'Programado', fecha_preferida: '2027-03-01', estado: 'Asignado', fecha_asignada: '2027-03-04T09:00', respuesta: 'Consultorio TH. Traer laboratorio y ecografía Doppler.', solicitado_por: 5, gestionado_por: 2, creado: '2026-09-15 11:00:00' }
   ];
   const auditoria = [];
+  const agenda = [];
   let me = null;
   const ahora = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
   const hoyISO = () => new Date().toISOString().slice(0, 10);
@@ -159,6 +160,15 @@ const DEMO = (() => {
       turnos.push({ id: ++nextId, patient_id: p.id, motivo: b.motivo, prioridad: 'Programado', fecha_preferida: null, estado: 'Solicitado', fecha_asignada: null, respuesta: null, solicitado_por: me.id, gestionado_por: null, creado: ahora() });
       log('solicitar_turno', 'paciente=' + p.id); return { ok: true };
     }
+    if (path === '/agenda' && method === 'GET') return clone(agenda).sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
+    if (path === '/agenda' && method === 'POST') {
+      const wa = String(b.wa || '').replace(/\D/g, ''); if (wa.length < 10) err(400, 'Teléfono inválido');
+      const ya = agenda.find(x => x.wa === wa), datos = { nombre: b.nombre || 'Sin nombre', telefono: b.telefono || '', wa, provincia: b.provincia || '' };
+      if (ya) { Object.assign(ya, datos); return { ok: true, id: ya.id }; }
+      const id = String(++nextId); agenda.push(Object.assign({ id }, datos)); return { ok: true, id };
+    }
+    if ((m = path.match(/^\/agenda\/(\w+)$/))) { const i = agenda.findIndex(x => x.id === m[1]); if (i >= 0) agenda.splice(i, 1); return { ok: true }; }
+    if ((m = path.match(/^\/pacientes\/(\d+)\/referente$/))) { const p = getP(m[1]); p.referente_tel = String(b.wa || '').replace(/\D/g, ''); return { ok: true }; }
     if (path === '/turnos') {
       const est = q.get('estado') || '', ord = { Solicitado: 0, Asignado: 1 }, pr = { Urgente: 0, Preferente: 1 };
       return turnos.filter(t => (!est || t.estado === est) && visible(patients.find(p => p.id === t.patient_id))).map(turnoFull)
