@@ -135,6 +135,6 @@ body.portada main { padding-top: 0; }
   background: #fff; color: var(--marino); font-size: 2.6rem; font-weight: 700; line-height: 1; }
 body.portada .login { margin-top: 0; }
 body.portada .login .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
-.logo-portada { display: inline-block; background: #fff; border-radius: 20px; padding: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
-.logo-portada img { display: block; width: clamp(110px, 28vw, 150px); height: auto; }
-.logo-barra { width: 34px; height: 34px; background: #fff; border-radius: 8px; padding: 2px; vertical-align: middle; margin-right: .45rem; }
+.logo-portada { display: inline-block; background: #fff; border-radius: 20px; padding: 14px 18px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.logo-portada img { display: block; width: clamp(150px, 40vw, 190px); height: auto; }
+.logo-barra { height: 34px; width: auto; background: #fff; border-radius: 8px; padding: 3px 5px; vertical-align: middle; margin-right: .45rem; }

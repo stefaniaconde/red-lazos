@@ -21,8 +21,8 @@ rep("    try { ME = await api('GET', '/me'); } catch (e) { return; }",
 rep("¿Eliminar este control? Quedará registrado en la auditoría.", "¿Eliminar este control? No se puede deshacer.")
 
 import base64
-logo = 'data:image/png;base64,' + base64.b64encode((root/'public/logo-garrahan.png').read_bytes()).decode()
-app = app.replace('src="logo-garrahan.png"', 'src="' + logo + '"')
+logo = 'data:image/png;base64,' + base64.b64encode((root/'public/logo-munecos.png').read_bytes()).decode()
+app = app.replace('src="logo-munecos.png"', 'src="' + logo + '"')
 html = f'''<!DOCTYPE html>
 <html lang="es">
 <head>
