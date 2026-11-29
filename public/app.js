@@ -110,6 +110,7 @@ const rutas = [
 ];
 async function router() {
   cerrarModal();
+  document.body.classList.remove('portada');
   if (!CAT) CAT = await api('GET', '/catalogos');
   if (!ME && !['#/login', '#/registro'].includes(location.hash)) {
     try { ME = await api('GET', '/me'); } catch (e) { return; }
@@ -132,18 +133,16 @@ router();
 
 // ============================================================ Login y contraseña
 function vistaLogin() {
-  ME = null; renderNav();
+  ME = null; renderNav(); document.body.classList.add('portada');
   $('#app').innerHTML = `
+  <div class="portada-cab"><div class="logo-grande">∞</div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div>
   <div class="login"><div class="card">
-    <h1><span class="logo">∞</span> Red Lazos</h1>
-    <p class="muted">Seguimiento de pacientes con trasplante hepático pediátrico<br>Lazos Garrahan · Provincias · Paraguay</p>
     <form id="f">
       <div class="campo"><label>Email</label><input name="email" type="email" autocomplete="username" required autofocus></div>
       <div class="campo mt"><label>Contraseña</label><input name="password" type="password" autocomplete="current-password" required></div>
       <button class="btn mt ancho" type="submit">Ingresar</button>
     </form>
     <p class="mt">¿No tenés usuario? <a href="#/registro">Registrate acá</a></p>
-    <p class="muted">Acceso exclusivo para profesionales de la red. Cada registro lo aprueba Lazos Garrahan.</p>
   </div></div>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
@@ -625,9 +624,9 @@ async function vistaMedicos() {
 
 // ============================================================ Registro y perfil
 function vistaRegistro() {
-  ME = null; renderNav();
-  $('#app').innerHTML = `<div class="login registro"><div class="card">
-    <h1>Registrarme en Red Lazos</h1>
+  ME = null; renderNav(); document.body.classList.add('portada');
+  $('#app').innerHTML = `<div class="portada-cab"><div class="logo-grande">∞</div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div><div class="login registro"><div class="card">
+    <h2>Registrarme</h2>
     <p class="muted">Completá tu perfil. Lazos Garrahan revisa cada registro y te habilita para usar la app.</p>
     <form id="f">${camposPerfil({}, true)}
       <div class="grid mt"><div><label>Contraseña * (mín. 10 caracteres, letras y números)</label><input name="password" type="password" autocomplete="new-password" minlength="10" required></div>

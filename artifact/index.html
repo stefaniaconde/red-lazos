@@ -6,6 +6,7 @@
 <title>Red Lazos</title>
 <style>
 :root {
+  --marino: #0b2545; --marino-2: #13315c;
   --azul: #1f5f8b; --azul-osc: #163f5c; --azul-claro: #e8f1f8; --verde: #2e7d4f; --verde-claro: #e5f4ea;
   --naranja: #b85c00; --naranja-claro: #fdf0e1; --rojo: #b3261e; --rojo-claro: #fbe9e7;
   --gris: #5f6b76; --borde: #d6dde3; --fondo: #f5f7f9; --texto: #1d2731;
@@ -19,7 +20,7 @@ h2 { font-size: 1.15rem; margin: 1.2rem 0 .6rem; }
 h3 { font-size: 1rem; margin: 0 0 .5rem; color: var(--azul-osc); }
 .muted { color: var(--gris); font-size: .9em; }
 
-.topbar { background: var(--azul); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: .6rem 1.2rem; flex-wrap: wrap; gap: .5rem; }
+.topbar { background: var(--marino); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: .6rem 1.2rem; flex-wrap: wrap; gap: .5rem; }
 .brand { font-weight: 700; font-size: 1.1rem; }
 .brand small { font-weight: 400; opacity: .8; margin-left: .5rem; font-size: .8rem; }
 .logo { display: inline-block; background: #fff; color: var(--azul); border-radius: 50%; width: 1.6rem; height: 1.6rem; text-align: center; line-height: 1.6rem; margin-right: .3rem; }
@@ -131,13 +132,24 @@ tr.clic:hover td { background: #f3f8fc; }
 .registro { max-width: 760px; }
 .b-confirmado { background: var(--azul-claro); color: var(--azul); }
 
+/* Portada (ingreso y registro): azul marino */
+body.portada { background: var(--marino); }
+body.portada main { padding-top: 0; }
+.portada-cab { text-align: center; color: #fff; padding: 9vh 1rem 1.5rem; }
+.portada-cab h1 { font-size: clamp(1.6rem, 4.5vw, 2.4rem); margin: .6rem 0 .3rem; letter-spacing: .01em; color: #fff; }
+.portada-cab p { margin: 0; font-size: 1.05rem; color: #c9d6e8; }
+.logo-grande { display: inline-flex; align-items: center; justify-content: center; width: 4.2rem; height: 4.2rem; border-radius: 50%;
+  background: #fff; color: var(--marino); font-size: 2.6rem; font-weight: 700; line-height: 1; }
+body.portada .login { margin-top: 0; }
+body.portada .login .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+
 #b-print { display: none; }
 .pie { max-width: 1200px; margin: 0 auto; padding: 0 1.2rem 1.5rem; font-size: .82rem; color: var(--gris); }
 </style>
 </head>
 <body>
 <header id="topbar" class="topbar hidden">
-  <div class="brand"><span class="logo">∞</span> Red Lazos <small>Seguimiento de trasplante hepático pediátrico</small></div>
+  <div class="brand"><span class="logo">∞</span> Lazos - Trasplante hepático <small>Hospital Juan P. Garrahan</small></div>
   <nav id="nav"></nav>
 </header>
 <main id="app"><p class="muted">Cargando…</p></main>
@@ -504,6 +516,7 @@ const rutas = [
 ];
 async function router() {
   cerrarModal();
+  document.body.classList.remove('portada');
   if (!CAT) CAT = await api('GET', '/catalogos');
   if (!ME && !['#/login', '#/registro'].includes(R.hash)) {
     try { ME = await api('GET', '/me'); } catch (e) { $('#app').innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
@@ -526,18 +539,16 @@ router();
 
 // ============================================================ Login y contraseña
 function vistaLogin() {
-  ME = null; renderNav();
+  ME = null; renderNav(); document.body.classList.add('portada');
   $('#app').innerHTML = `
+  <div class="portada-cab"><div class="logo-grande">∞</div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div>
   <div class="login"><div class="card">
-    <h1><span class="logo">∞</span> Red Lazos</h1>
-    <p class="muted">Seguimiento de pacientes con trasplante hepático pediátrico<br>Lazos Garrahan · Provincias · Paraguay</p>
     <form id="f">
       <div class="campo"><label>Email</label><input name="email" type="email" autocomplete="username" required autofocus></div>
       <div class="campo mt"><label>Contraseña</label><input name="password" type="password" autocomplete="current-password" required></div>
       <button class="btn mt ancho" type="submit">Ingresar</button>
     </form>
     <p class="mt">¿No tenés usuario? <a href="#/registro">Registrate acá</a></p>
-    <p class="muted">Acceso exclusivo para profesionales de la red. Cada registro lo aprueba Lazos Garrahan.</p>
   </div></div>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
@@ -1019,9 +1030,9 @@ async function vistaMedicos() {
 
 // ============================================================ Registro y perfil
 function vistaRegistro() {
-  ME = null; renderNav();
-  $('#app').innerHTML = `<div class="login registro"><div class="card">
-    <h1>Registrarme en Red Lazos</h1>
+  ME = null; renderNav(); document.body.classList.add('portada');
+  $('#app').innerHTML = `<div class="portada-cab"><div class="logo-grande">∞</div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div><div class="login registro"><div class="card">
+    <h2>Registrarme</h2>
     <p class="muted">Completá tu perfil. Lazos Garrahan revisa cada registro y te habilita para usar la app.</p>
     <form id="f">${camposPerfil({}, true)}
       <div class="grid mt"><div><label>Contraseña * (mín. 10 caracteres, letras y números)</label><input name="password" type="password" autocomplete="new-password" minlength="10" required></div>

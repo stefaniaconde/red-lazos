@@ -34,7 +34,7 @@ html = f'''<!DOCTYPE html>
 </head>
 <body>
 <header id="topbar" class="topbar hidden">
-  <div class="brand"><span class="logo">∞</span> Red Lazos <small>Seguimiento de trasplante hepático pediátrico</small></div>
+  <div class="brand"><span class="logo">∞</span> Lazos - Trasplante hepático <small>Hospital Juan P. Garrahan</small></div>
   <nav id="nav"></nav>
 </header>
 <main id="app"><p class="muted">Cargando…</p></main>
