@@ -898,6 +898,9 @@ function enlazarTurnos(cont, recargar, turnos, paciente) {
 }
 // Días hábiles de 8 a 16 h, en turnos de media hora
 const HORA_INI = 8, HORA_FIN = 16;
+// Franjas de 30 minutos: 08:00, 08:30 … 15:30
+const FRANJAS = Array.from({ length: (HORA_FIN - HORA_INI) * 2 }, (_, k) => `${String(HORA_INI + Math.floor(k / 2)).padStart(2, '0')}:${k % 2 ? '30' : '00'}`);
+const finFranja = h => { const [a, b] = String(h).split(':').map(Number), m = a * 60 + b + 30; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 function horarioHabil(fecha, hora) {
   const d = new Date(fecha + 'T00:00').getDay();
   if (d === 0 || d === 6) return 'Elegí un día hábil (lunes a viernes).';
@@ -910,7 +913,8 @@ function abrirConfirmar(t, recargar, pacDe, prefill) {
   const medico = !ME.esGarrahan;
   modal(`<h2>Confirmar turno</h2><p class="muted">${esc(t.apellido || '')}${t.nombre ? ', ' + esc(t.nombre) : ''} · ${esc(t.tipo === 'Seguimiento' ? 'Nuevo control' : (t.tipo || ''))}${t.fecha_aprox ? ' · fecha aproximada pedida: ' + esc(t.fecha_aprox) : ''}</p><form id="fm">
     <div class="grid"><div><label>Fecha *</label><input type="date" name="fecha_turno" required value="${esc(v.fecha_turno || '')}"></div>
-    <div><label>Hora *${medico ? ' <span class="unidad">(8 a 16 h)</span>' : ''}</label><input type="time" name="hora" required value="${esc(v.hora || '')}" ${medico ? 'min="08:00" max="15:30" step="1800"' : ''}></div></div>
+    <div><label>Horario * <span class="unidad">(turnos de 30 min)</span></label><select name="hora" required><option value="">Elegí…</option>
+      ${FRANJAS.map(h => `<option value="${h}" ${v.hora === h ? 'selected' : ''}>${h} a ${finFranja(h)}</option>`).join('')}</select></div></div>
     <div class="mt"><label>Lugar de encuentro *</label><input name="lugar" required value="${esc(v.lugar || '')}" placeholder="Ej: Hospital Materno Infantil, consultorio 4"></div>
     <div class="mt"><label>Indicaciones</label><textarea name="indicaciones" placeholder="Ayuno, estudios a traer…">${esc(v.indicaciones || '')}</textarea></div>
     ${esIntercurrencia(t) ? `${t.observaciones ? `<p class="muted mt">Lazos: ${esc(t.observaciones)}</p>` : ''}<div class="mt"><label>Observaciones del médico</label><textarea name="obs_medico" placeholder="Evaluación, conducta…">${esc(v.obs_medico || '')}</textarea></div>` : ''}
@@ -961,7 +965,7 @@ async function vistaAgendaTurnos() {
       const w = 100 / lista.length;
       return `<button class="ev ${esIntercurrencia(t) ? 'ev-inter' : ''} ${t.estado === 'Realizado' ? 'ev-hecho' : ''}" data-ev="${esc(t.id)}"
         data-css="top:${top + 2}px;height:${ALTO - 4}px;left:calc(${i * w}% + 2px);width:calc(${w}% - 4px)">
-        <b>${esc(t.apellido)}, ${esc(t.nombre)}</b><span>${esc(t.hora)} · ${esc(tituloTipo(t))}</span></button>`;
+        <b>${esc(t.apellido)}, ${esc(t.nombre)}</b><span>${esc(t.hora)} – ${esc(finFranja(t.hora))} · ${esc(tituloTipo(t))}</span></button>`;
     }).join('')).join('');
   };
   const ahora = new Date(), minAhora = ahora.getHours() * 60 + ahora.getMinutes();
@@ -1043,7 +1047,7 @@ async function detalleTurno(t, ts, recargar) {
     <div class="datos">
       ${fila('DNI', esc(t.dni))}
       ${p ? fila('Edad', edad(p.fecha_nac)) + fila('Trasplante', esPre(p) ? 'Pre-trasplante' : `${fmt(p.fecha_th)} (${edad(p.fecha_th)} post-TH)`) + fila('Diagnóstico', esc(p.diagnostico)) + fila('Inmunosupresión', isTexto(p.inmunosupresion).map(esc).join('<br>')) : ''}
-      ${fila('Turno', t.fecha_turno ? `<b>${fmt(t.fecha_turno)} ${esc(t.hora || '')} h</b>` : 'Sin confirmar')}
+      ${fila('Turno', t.fecha_turno ? `<b>${fmt(t.fecha_turno)} de ${esc(t.hora || '')} a ${esc(finFranja(t.hora))} h</b>` : 'Sin confirmar')}
       ${fila('Lugar', esc(t.lugar))}
       ${fila('Fecha aproximada pedida', esc(t.fecha_aprox))}
     </div>

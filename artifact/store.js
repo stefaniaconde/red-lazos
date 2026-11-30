@@ -300,8 +300,10 @@ const STORE = (() => {
       if (!CAT.ESTADOS_TURNO.includes(b.estado)) err(400, 'Estado inválido');
       if (b.estado === 'Confirmado') {
         if (!fechaOk(b.fecha_turno)) err(400, 'Indicá la fecha del turno');
-        if (!/^\d{2}:\d{2}$/.test(b.hora || '')) err(400, 'Indicá la hora');
+        if (!/^\d{2}:(00|30)$/.test(b.hora || '')) err(400, 'Elegí un horario de la lista (turnos de 30 minutos)');
         if (!txt(b.lugar)) err(400, 'Indicá el lugar de encuentro');
+        const ocupado = (await deUno('turnos', 'medico_id', t.medico_id)).find(x => x.id !== t.id && x.estado === 'Confirmado' && x.fecha_turno === b.fecha_turno && x.hora === b.hora);
+        if (ocupado) { const op = await leer('pacientes', ocupado.patient_id); err(400, `Ese horario ya está ocupado${op ? ' por ' + op.apellido + ', ' + op.nombre : ''}. Elegí otra franja.`); }
         Object.assign(t, { fecha_turno: b.fecha_turno, hora: b.hora, lugar: txt(b.lugar, 300), indicaciones: txt(b.indicaciones, 2000), obs_medico: txt(b.obs_medico, 2000) });
       }
       t.estado = b.estado; t.actualizado = ahora();

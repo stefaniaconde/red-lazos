@@ -553,8 +553,11 @@ app.put('/api/turnos/:id', async (req, res) => {
   if (!ESTADOS_TURNO.includes(estado)) return res.status(400).json({ error: 'Estado inválido' });
   if (estado === 'Confirmado') {
     if (!fechaOk(b.fecha_turno)) return res.status(400).json({ error: 'Indicá la fecha del turno' });
-    if (!/^\d{2}:\d{2}$/.test(b.hora || '')) return res.status(400).json({ error: 'Indicá la hora' });
+    if (!/^\d{2}:(00|30)$/.test(b.hora || '')) return res.status(400).json({ error: 'Elegí un horario de la lista (turnos de 30 minutos)' });
     if (!txt(b.lugar)) return res.status(400).json({ error: 'Indicá el lugar de encuentro' });
+    const ocupado = await one(`SELECT p.apellido, p.nombre FROM turnos x JOIN patients p ON p.id=x.patient_id
+      WHERE x.medico_id=? AND x.id<>? AND x.estado='Confirmado' AND x.fecha_turno=? AND x.hora=?`, t.medico_id, t.id, b.fecha_turno, b.hora);
+    if (ocupado) return res.status(400).json({ error: `Ese horario ya está ocupado por ${ocupado.apellido}, ${ocupado.nombre}. Elegí otra franja.` });
     await run(`UPDATE turnos SET estado='Confirmado', fecha_turno=?, hora=?, lugar=?, indicaciones=?, obs_medico=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`,
       b.fecha_turno, b.hora, txt(b.lugar, 300), txt(b.indicaciones, 2000), txt(b.obs_medico, 2000), req.user.id, t.id);
   } else {
