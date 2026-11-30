@@ -173,13 +173,15 @@ const STORE = (() => {
       }
       const [controles, intercurrencias, turnos, medicos, especialidades, documentos, resumenes] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id), deUno('documentos', 'patient_id', p.id), deUno('resumenes', 'patient_id', p.id)]);
       const ns = await nombres([...controles.map(c => c.cargado_por), ...intercurrencias.map(i => i.cargado_por), ...turnos.map(t => t.solicitado_por), ...turnos.map(t => t.gestionado_por)]);
-      const nom = id => ns[id] || '';
+      const medDe = id => String(id || '').startsWith('medico-') ? medicos.find(x => 'medico-' + x.id === id) : null;
+      const nom = id => { const md = medDe(id); return md ? [md.nombre, md.apellido].filter(Boolean).join(' ') : (ns[id] || ''); };
       return {
         paciente: p,
         especialidades: especialidades.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')),
         resumenes: resumenes.filter(r => !prov || r.solicitado_por === me.id || r.estado === 'Enviado').sort((a, b) => (b.creado || '').localeCompare(a.creado || '')),
         documentos: documentos.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')).map(d => Object.assign({}, d, { url: '/_blob/' + d.asset_id })),
-        controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
+        controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por),
+          medico_centro: (medDe(c.cargado_por) || {}).centro_atencion || '', pdf_url: c.pdf_asset ? '/_blob/' + c.pdf_asset : null })),
         intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
         turnos: turnos.filter(t => !prov || t.medico_id === me.medico_id).sort((a, b) => b.creado.localeCompare(a.creado)).map(t => conMedico(Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni }), medicos))
       };
@@ -214,6 +216,7 @@ const STORE = (() => {
       const d = await leer('documentos', m[1]); if (!d) err(404, 'Documento no encontrado');
       try { const as = await claude.use('assets'); if (as) await as.delete(d.asset_id); } catch (e) { /* ya no estaba */ }
       await borrar('documentos', d.id);
+      for (const c of (await deUno('controles', 'patient_id', d.patient_id)).filter(c => c.documento_id === d.id)) await borrar('controles', c.id);
       return { ok: true };
     }
     if ((m = path.match(/^\/especialidades\/([\w-]+)$/))) {
@@ -328,7 +331,9 @@ const STORE = (() => {
     err(404, 'No encontrado');
   }
   // Subida de PDF (solo Lazos Garrahan): el archivo va al almacenamiento del artefacto y la base guarda la referencia
-  async function subirDocumento(pid, archivo) {
+  async function subirDocumento(pid, archivo, extra) {
+    extra = extra || {};
+    if (extra.tipo === 'control' && !fechaOk(extra.fecha)) err(400, 'Indicá la fecha del control');
     await iniciar();
     if (me.rol !== 'admin') err(403, 'Solo Lazos Garrahan sube documentos');
     await getP(pid);
@@ -336,7 +341,12 @@ const STORE = (() => {
     if (!as) err(503, 'No se pueden subir archivos en esta vista.');
     let a;
     try { a = await as.upload(archivo); } catch (e) { err(500, 'No se pudo subir el archivo. Probá de nuevo.'); }
-    const docId = await nuevo('documentos', { patient_id: pid, nombre: txt(archivo.name, 200) || 'documento.pdf', tamano: a.sizeBytes || archivo.size, asset_id: a.id, subido_por: me.id, creado: ahora() });
+    const docId = await nuevo('documentos', { patient_id: pid, nombre: txt(archivo.name, 200) || 'documento.pdf', tamano: a.sizeBytes || archivo.size, asset_id: a.id, subido_por: me.id, creado: ahora(),
+      tipo: extra.tipo === 'control' ? 'control' : 'documento' });
+    // un control Garrahan en PDF también figura entre los controles del paciente
+    if (extra.tipo === 'control')
+      await nuevo('controles', { patient_id: pid, fecha: extra.fecha, origen: 'Garrahan', centro: CAT.GARRAHAN, lab: {}, eco: {}, observaciones: '',
+        documento_id: docId, pdf_asset: a.id, pdf_nombre: txt(archivo.name, 200), cargado_por: me.id, creado: ahora() });
     // los pedidos de resumen pendientes de este paciente quedan como enviados
     for (const r of (await deUno('resumenes', 'patient_id', pid)).filter(r => r.estado === 'Pendiente'))
       await guardar('resumenes', r.id, Object.assign(r, { estado: 'Enviado', atendido: ahora(), documento_id: docId }));

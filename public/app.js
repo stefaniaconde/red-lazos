@@ -329,7 +329,7 @@ async function vistaPaciente(id, tab) {
         <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span> <span class="badge ${esPre(p) ? 'b-pre' : 'b-asignado'}">${esc(p.etapa || 'Post-trasplante')}</span></div>
         <div class="acciones">
           ${ME.esGarrahan ? `
-          <label class="btn" for="res-archivo">Cargar PDF</label><input type="file" id="res-archivo" accept="application/pdf" class="hidden">
+          <button class="btn" id="b-pdf">Cargar PDF</button>
           <button class="btn sec" id="b-turno">Solicitar turno</button>
           <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>` : `
           <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
@@ -363,13 +363,7 @@ async function vistaPaciente(id, tab) {
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => history.replaceState(null, '', '#/paciente/' + id + '/' + b.dataset.tab) || vistaPaciente(id, b.dataset.tab));
   if ($('#b-turno')) $('#b-turno').onclick = () => modalTurno(p);
   if ($('#b-biblio')) $('#b-biblio').onclick = () => toast('Bibliografía Lazos: próximamente');
-  if ($('#res-archivo')) $('#res-archivo').onchange = async e => {
-    const a = e.target.files[0]; if (!a) return;
-    if (a.type !== 'application/pdf' && !/\.pdf$/i.test(a.name)) return alert('Solo se aceptan archivos PDF.');
-    if (a.size > 8 * 1024 * 1024) return alert('El archivo supera los 8 MB.');
-    toast('Subiendo resumen…');
-    try { await subirDocumento(p.id, a); toast('Resumen subido'); await vistaPaciente(id, 'documentos'); actualizarAvisoResumenes(); } catch (err) { alert(err.message); }
-  };
+  if ($('#b-pdf')) $('#b-pdf').onclick = () => modalCargarPdf(p, async tipo => { await vistaPaciente(id, tipo === 'control' ? 'controles' : 'documentos'); actualizarAvisoResumenes(); });
   if ($('#b-resumen')) $('#b-resumen').onclick = async () => {
     try {
       await api('POST', `/pacientes/${id}/resumen`, {});
@@ -384,10 +378,19 @@ async function vistaPaciente(id, tab) {
   const panel = $('#panel');
   if (tab === 'evolucion') panel.innerHTML = tablaEvolucion(controles);
   if (tab === 'controles') {
-    panel.innerHTML = controles.length ? controles.map(c => `<div class="item">
+    panel.innerHTML = controles.length ? controles.map(c => c.pdf_url ? `<div class="item item-pdf">
+      <div class="fila"><div><b>${fmt(c.fecha)}</b> <span class="badge b-garrahan-pdf">Control Garrahan</span> <span class="muted">en PDF${c.pdf_nombre ? ' · ' + esc(c.pdf_nombre) : ''}</span></div>
+      <div class="acciones noprint"><a class="btn chico violeta" target="_blank" rel="noopener" href="${esc(c.pdf_url)}">Ver PDF</a>
+      ${ME.rol === 'admin' ? `<button class="btn chico peligro" data-del-pdf="${esc(c.documento_id)}">Eliminar</button>` : ''}</div></div></div>` : `<div class="item">
       <div class="fila"><div><b>${fmt(c.fecha)}</b> ${badge(c.origen === 'Garrahan' ? 'Garrahan' : 'Provincia')} <span class="muted">${esc(c.centro)} · cargó ${esc(c.cargado_por_nombre)}</span></div>
       ${(c.cargado_por === ME.id || ME.rol === 'admin' || ME.editaTodo) ? `<div class="acciones noprint">${c.origen === 'Provincia' ? botonWpp(p, c, true) : ''}<a class="btn chico sec" href="#/paciente/${id}/control/${c.id}">Editar</a><button class="btn chico peligro" data-del="${c.id}">Eliminar</button></div>` : ''}</div>
-      ${detalleControl(c)}</div>`).join('') : '<div class="card muted">Sin controles cargados.</div>';
+      ${detalleControl(c)}
+      ${c.origen === 'Provincia' ? `<div class="acciones mt noprint"><button class="btn chico" data-hc="${esc(c.id)}">Resumen de HC</button></div>` : ''}</div>`).join('') : '<div class="card muted">Sin controles cargados.</div>';
+    panel.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => modalResumenHC(p, controles.find(c => String(c.id) === b.dataset.hc)));
+    panel.querySelectorAll('[data-del-pdf]').forEach(b => b.onclick = async () => {
+      if (!await confirmar('¿Eliminar este control en PDF? Se borra también el archivo.')) return;
+      try { await api('DELETE', '/documentos/' + b.dataset.delPdf); toast('Control eliminado'); vistaPaciente(id, 'controles'); } catch (e) { alert(e.message); }
+    });
     panel.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!await confirmar('¿Eliminar este control? Quedará registrado en la auditoría.')) return;
       try { await api('DELETE', `/pacientes/${id}/controles/${b.dataset.del}`); toast('Control eliminado'); vistaPaciente(id, 'controles'); } catch (e) { alert(e.message); }
@@ -475,14 +478,71 @@ async function vistaResumenes() {
 }
 
 // ============================================================ Documentos (PDF que sube Lazos Garrahan)
-async function subirDocumento(pid, archivo) {
-  if (typeof STORE !== 'undefined' && STORE.subirDocumento) return STORE.subirDocumento(pid, archivo);
+async function subirDocumento(pid, archivo, extra) {
+  extra = extra || {};
+  if (typeof STORE !== 'undefined' && STORE.subirDocumento) return STORE.subirDocumento(pid, archivo, extra);
   const r = await fetch(`/api/pacientes/${pid}/documentos`, { method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/pdf', 'X-Lazos': '1', 'X-Nombre': encodeURIComponent(archivo.name) }, body: archivo });
+    headers: { 'Content-Type': 'application/pdf', 'X-Lazos': '1', 'X-Nombre': encodeURIComponent(archivo.name), 'X-Tipo': extra.tipo || 'documento', 'X-Fecha': extra.fecha || '' }, body: archivo });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'No se pudo subir el archivo');
   return d;
 }
+// Lazos Garrahan: cargar un control en PDF o un resumen / documento
+function modalCargarPdf(p, despues) {
+  modal(`<h2>Cargar PDF</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)}</p><form id="fm">
+    <label>¿Qué vas a cargar?</label>
+    <div class="seg">
+      <input type="radio" name="tipo" id="tp-c" value="control" checked><label class="n" for="tp-c">Control Garrahan</label>
+      <input type="radio" name="tipo" id="tp-d" value="documento"><label class="n" for="tp-d">Resumen u otro documento</label>
+    </div>
+    <div class="mt" id="c-fecha-pdf"><label>Fecha del control *</label><input type="date" name="fecha" max="${hoy()}" value="${hoy()}"></div>
+    <div class="mt"><label>Archivo PDF * <span class="unidad">(hasta 8 MB)</span></label><input type="file" name="archivo" accept="application/pdf" required></div>
+    <div class="acciones mt"><button class="btn" type="submit">Subir</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+  const f = $('#fm');
+  const upd = () => { const c = f.elements.tipo.value === 'control'; $('#c-fecha-pdf').classList.toggle('hidden', !c); f.elements.fecha.required = c; };
+  f.querySelectorAll('[name=tipo]').forEach(r => r.onchange = upd); upd();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const a = f.elements.archivo.files[0], tipo = f.elements.tipo.value;
+    if (!a) return mostrarError(f, new Error('Elegí el archivo PDF'));
+    if (a.type !== 'application/pdf' && !/\.pdf$/i.test(a.name)) return mostrarError(f, new Error('Solo se aceptan archivos PDF.'));
+    if (a.size > 8 * 1024 * 1024) return mostrarError(f, new Error('El archivo supera los 8 MB.'));
+    f.querySelector('button[type=submit]').disabled = true; f.querySelector('button[type=submit]').textContent = 'Subiendo…';
+    try {
+      await subirDocumento(p.id, a, { tipo, fecha: tipo === 'control' ? f.elements.fecha.value : '' });
+      cerrarModal(); toast(tipo === 'control' ? 'Control Garrahan cargado' : 'Documento cargado'); await despues(tipo);
+    } catch (err) { f.querySelector('button[type=submit]').disabled = false; f.querySelector('button[type=submit]').textContent = 'Subir'; mostrarError(f, err); }
+  };
+}
+
+// "Resumen de HC": texto listo para copiar y pegar en la historia clínica
+function textoResumenHC(p, c) {
+  const valores = campos => campos.filter(([k]) => c.lab && c.lab[k] != null).map(([k, l, u]) => `${l} ${String(c.lab[k]).replace('.', ',')}${u ? ' ' + u : ''}`);
+  const antropo = valores(LAB[0][1]), lab = LAB.slice(1).map(([, campos]) => valores(campos)).flat();
+  const eco = ECO.filter(([k]) => c.eco && c.eco[k]).map(([k, l]) => `${l} ${c.eco[k].toLowerCase()}`);
+  if (c.eco && c.eco.bazo_cm != null) eco.push(`bazo de ${String(c.eco.bazo_cm).replace('.', ',')} cm`);
+  if (c.eco && c.eco.observaciones) eco.push(c.eco.observaciones);
+  const lugar = c.medico_centro || (c.centro ? 'hospital de ' + c.centro : 'el hospital de origen');
+  const medico = c.cargado_por_nombre ? `Dr/a. ${c.cargado_por_nombre}` : 'el médico referente';
+  return `Me comunico con ${lugar}, ${medico}, por paciente ${p.apellido}, ${p.nombre} (DNI ${p.dni}), quien concurre a control el día ${fmt(c.fecha)}.\n` +
+    (antropo.length ? `Antropometría: ${antropo.join(', ')}.\n` : '') +
+    `Laboratorio: ${lab.length ? lab.join(', ') + '.' : 'no informado.'}\n` +
+    `Ecografía: ${eco.length ? eco.join(', ') + '.' : 'no informada.'}\n` +
+    (c.observaciones ? `Observaciones: ${c.observaciones}\n` : '') +
+    `Conducta: `;
+}
+function modalResumenHC(p, c) {
+  modal(`<h2>Resumen de HC</h2><p class="muted">Control del ${fmt(c.fecha)} · ${esc(c.centro)}. Completá la conducta y copialo a la historia clínica.</p>
+    <textarea id="hc-texto" class="hc-texto">${esc(textoResumenHC(p, c))}</textarea>
+    <div class="acciones mt"><button class="btn" id="hc-copiar">Copiar texto</button><button class="btn sec" data-cerrar>Cerrar</button><span id="hc-estado" class="muted"></span></div>`);
+  const ta = $('#hc-texto');
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  $('#hc-copiar').onclick = async () => {
+    try { await navigator.clipboard.writeText(ta.value); $('#hc-estado').textContent = 'Copiado. Ya lo podés pegar en la historia clínica.'; }
+    catch (e) { ta.select(); try { document.execCommand('copy'); $('#hc-estado').textContent = 'Copiado.'; } catch (e2) { $('#hc-estado').textContent = 'Seleccioné el texto: copialo con Ctrl+C (o mantené apretado en el celular).'; } }
+  };
+}
+
 function panelDocumentos(panel, p, docs, recargar) {
   panel.innerHTML = `${ME.rol === 'admin' ? `<div class="acciones"><label class="btn" for="doc-archivo">+ Subir PDF</label>
       <input type="file" id="doc-archivo" accept="application/pdf" class="hidden"><span id="doc-estado" class="muted"></span></div>` : ''}
@@ -571,8 +631,11 @@ function detalleControl(c) {
   return h;
 }
 
-function tablaEvolucion(controles) {
-  if (!controles.length) return `<div class="card muted">Todavía no hay controles.${ME.esGarrahan ? ' Los cargan los médicos referentes.' : ' Usá “+ Nuevo control” para cargar el primero.'}</div>`;
+function tablaEvolucion(todos) {
+  if (!todos.length) return `<div class="card muted">Todavía no hay controles.${ME.esGarrahan ? ' Los cargan los médicos referentes.' : ' Usá “+ Nuevo control” para cargar el primero.'}</div>`;
+  const pdfs = todos.filter(c => c.pdf_url), controles = todos.filter(c => !c.pdf_url);
+  const listaPdf = pdfs.length ? `<div class="pdf-lista"><b>Controles Garrahan en PDF:</b> ${pdfs.map(c => `<a class="btn chico violeta" target="_blank" rel="noopener" href="${esc(c.pdf_url)}">${fmt(c.fecha)} · Ver PDF</a>`).join(' ')}</div>` : '';
+  if (!controles.length) return listaPdf + '<div class="card muted mt">Todavía no hay controles con valores cargados.</div>';
   const cols = controles.slice(0, 30); // más recientes primero
   let filas = '';
   for (const [grupo, campos] of LAB) {
@@ -587,7 +650,7 @@ function tablaEvolucion(controles) {
     filas += ecoUsados.map(([k, l]) => `<tr><td>${l}</td>${cols.map(c => `<td>${c.eco[k] ? `<span class="badge ${claseBadge(c.eco[k])}">${c.eco[k]}</span>` : ''}</td>`).join('')}</tr>`).join('');
     if (cols.some(c => c.eco.bazo_cm != null)) filas += `<tr><td>Tamaño del bazo <span class="unidad">cm</span></td>${cols.map(c => `<td>${c.eco.bazo_cm != null ? c.eco.bazo_cm : ''}</td>`).join('')}</tr>`;
   }
-  return `<div class="tabla-scroll"><table class="evol"><thead><tr><th>Parámetro</th>
+  return `${listaPdf}<div class="tabla-scroll"><table class="evol"><thead><tr><th>Parámetro</th>
     ${cols.map(c => `<th>${fmt(c.fecha)}<br><span class="badge ${claseBadge(c.origen)}">${c.origen === 'Garrahan' ? 'Garrahan' : esc(c.centro)}</span></th>`).join('')}
     </tr></thead><tbody>${filas}</tbody></table></div>
     <p class="muted">Columnas ordenadas de la más reciente a la más antigua. Azul = control Garrahan · Verde = control provincial.</p>`;

@@ -93,6 +93,7 @@ ALTER TABLE patients ADD COLUMN IF NOT EXISTS sexo TEXT;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS colonizado INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS germen TEXT;
 ALTER TABLE turnos ADD COLUMN IF NOT EXISTS obs_medico TEXT;
+ALTER TABLE controles ADD COLUMN IF NOT EXISTS documento_id INTEGER;
 CREATE TABLE IF NOT EXISTS resumenes (
   id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   estado TEXT NOT NULL DEFAULT 'Pendiente', solicitado_por INTEGER REFERENCES users(id),
@@ -428,8 +429,9 @@ app.post('/api/pacientes', async (req, res) => {
 });
 app.get('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const pid = req.paciente.id;
-  const controles = await all('SELECT c.*, u.nombre cargado_por_nombre FROM controles c LEFT JOIN users u ON u.id=c.cargado_por WHERE patient_id=? ORDER BY fecha DESC, c.id DESC', pid);
-  controles.forEach(c => { c.lab = JSON.parse(c.lab); c.eco = JSON.parse(c.eco); });
+  const controles = await all(`SELECT c.*, TRIM(u.nombre || ' ' || COALESCE(u.apellido, '')) cargado_por_nombre, u.centro_atencion medico_centro, d.nombre pdf_nombre
+    FROM controles c LEFT JOIN users u ON u.id=c.cargado_por LEFT JOIN documentos d ON d.id=c.documento_id WHERE c.patient_id=? ORDER BY c.fecha DESC, c.id DESC`, pid);
+  controles.forEach(c => { c.lab = JSON.parse(c.lab); c.eco = JSON.parse(c.eco); c.pdf_url = c.documento_id ? '/api/documentos/' + c.documento_id : null; });
   const intercurrencias = await all('SELECT i.*, u.nombre cargado_por_nombre FROM intercurrencias i LEFT JOIN users u ON u.id=i.cargado_por WHERE patient_id=? ORDER BY fecha DESC, i.id DESC', pid);
   const turnos = await all(`${TURNOS_SQL} WHERE t.patient_id=? AND (?::int=0 OR t.medico_id=?) ORDER BY t.creado DESC`, pid, req.esGarrahan ? 0 : 1, req.user.id);
   const especialidades = await all('SELECT * FROM especialidades WHERE patient_id=? ORDER BY creado DESC, id DESC', pid);
@@ -610,7 +612,13 @@ app.post('/api/pacientes/:pid/documentos', express.raw({ type: 'application/pdf'
   if (!Buffer.isBuffer(datos) || datos.length < 5 || datos.subarray(0, 5).toString() !== '%PDF-') return res.status(400).json({ error: 'El archivo no es un PDF válido' });
   let nombre = 'documento.pdf';
   try { nombre = txt(decodeURIComponent(req.get('X-Nombre') || ''), 200) || nombre; } catch (e) { /* nombre por defecto */ }
+  const esControl = req.get('X-Tipo') === 'control', fecha = req.get('X-Fecha') || '';
+  if (esControl && !fechaOk(fecha)) return res.status(400).json({ error: 'Indicá la fecha del control' });
   const r = await run('INSERT INTO documentos (patient_id,nombre,tamano,datos,subido_por) VALUES (?,?,?,?,?) RETURNING id', req.paciente.id, nombre, datos.length, datos, req.user.id);
+  // un control Garrahan en PDF también figura entre los controles del paciente
+  if (esControl)
+    await run(`INSERT INTO controles (patient_id,fecha,origen,centro,lab,eco,observaciones,cargado_por,documento_id) VALUES (?,?,'Garrahan',?,'{}','{}','',?,?)`,
+      req.paciente.id, fecha, GARRAHAN, req.user.id, r.rows[0].id);
   // los pedidos de resumen pendientes de este paciente quedan como enviados
   await run(`UPDATE resumenes SET estado='Enviado', atendido=${NOW}, documento_id=? WHERE patient_id=? AND estado='Pendiente'`, r.rows[0].id, req.paciente.id);
   await audit(req, 'subir_documento', `paciente=${req.paciente.id} ${nombre}`);
@@ -644,6 +652,7 @@ app.get('/api/documentos/:id', cargarDocumento, async (req, res) => {
 });
 app.delete('/api/documentos/:id', cargarDocumento, async (req, res) => {
   if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Solo Lazos Garrahan borra documentos' });
+  await run('DELETE FROM controles WHERE documento_id=?', req.documento.id);
   await run('DELETE FROM documentos WHERE id=?', req.documento.id);
   await audit(req, 'borrar_documento', `id=${req.documento.id} ${req.documento.nombre}`);
   res.json({ ok: true });

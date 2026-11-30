@@ -225,3 +225,9 @@ nav a.con-pedidos:hover, nav a.con-pedidos.activo { background: #8f1d17; }
 .ag-fecha { display: flex; align-items: center; gap: .35rem; margin: 0; color: var(--gris); font-size: .85rem; }
 .ag-fecha input { width: auto; }
 @media (max-width: 700px) { .ag-ir { margin-left: 0; width: 100%; } }
+.item-pdf { background: #f5f0ff; border-color: #d9c8f5; }
+.b-garrahan-pdf { background: #6d3fc0; color: #fff; }
+.btn.violeta { background: #6d3fc0; }
+.btn.violeta:hover { background: #55309a; }
+.pdf-lista { background: #f5f0ff; border: 1px solid #d9c8f5; border-radius: 8px; padding: .6rem .9rem; margin-bottom: .8rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.hc-texto { min-height: 220px; font-size: 15px; line-height: 1.5; }
