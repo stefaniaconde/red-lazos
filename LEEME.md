@@ -27,8 +27,9 @@ complicaciones y esquema de vacunas.
 **Aviso por WhatsApp:** al guardar un control de provincia aparece el botón "Avisar a Lazos por WhatsApp", que abre
 WhatsApp con el mensaje listo para el número de la coordinación (se cambia en `WPP_LAZOS`, en `public/app.js`).
 
-**Especialidades en la ciudad de origen:** Lazos pide odontología, oftalmología, psicología, psiquiatría, etc.; el médico de la
-provincia responde si hay o no y, si hay, la fecha del turno. Si el esquema de vacunas se completa en origen, se pide solo el vacunatorio.
+**Organización:** cada usuario entra a un **Inicio** con lo pendiente (resúmenes por subir, novedades, turnos sin confirmar,
+turnos de la semana, pacientes sin control hace más de 6 meses y colonizados). La ficha del paciente muestra arriba lo esencial y
+se organiza en **Línea de tiempo**, **Laboratorio y eco** (con gráficos de tendencia), **Turnos** y **Documentos**. En el celular el menú queda abajo.
 
 **Turnos:** Lazos Garrahan elige provincia y médico registrado, indica si es de seguimiento o control por intercurrencia,
 qué se le pide, observaciones y una fecha aproximada (por ejemplo, "primera quincena de enero 2027"). El médico lo ve en

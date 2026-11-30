@@ -78,11 +78,9 @@ const LAB = [
 const ECO = [['arteria_hepatica', 'Arteria hepática'], ['vena_porta', 'Vena porta'], ['vsh', 'Venas suprahepáticas (VSH)'], ['via_biliar', 'Vía biliar'], ['liquido_libre', 'Líquido libre'], ['bazo', 'Bazo']];
 const isTexto = lista => (lista || []).map(x => `${x.droga === 'Otro' && x.detalle ? x.detalle : x.droga}${x.dosis ? ' — ' + x.dosis : ''}`);
 
-// ============================================================ Datos generales del paciente y especialidades
+// ============================================================ Datos generales del paciente
 const ETAPAS = ['Post-trasplante', 'Pre-trasplante'];
 const VACUNAS = ['Completo', 'Completar en ciudad de origen'];
-const ESPECIALIDADES = ['Odontología', 'Oftalmología', 'Psicología', 'Psiquiatría', 'Nutrición', 'Fonoaudiología', 'Kinesiología',
-  'Cardiología', 'Nefrología', 'Neurología', 'Endocrinología', 'Dermatología', 'Ginecología', 'Trabajo social', 'Vacunatorio'];
 const esPre = p => p.etapa === 'Pre-trasplante';
 
 // ============================================================ Navegación
@@ -91,12 +89,13 @@ function renderNav() {
   if (!ME) { top.classList.add('hidden'); return; }
   top.classList.remove('hidden');
   const h = location.hash;
-  const link = (href, txt) => `<a href="${href}" class="${h.startsWith(href) ? 'activo' : ''}">${txt}</a>`;
-  $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
-    `<a href="#/notificaciones" id="nav-not" class="${h.startsWith('#/notificaciones') ? 'activo' : ''}">Notificaciones<span id="nav-not-n" class="notif hidden"></span></a>` +
-    (ME.esGarrahan ? `<a href="#/resumenes" id="nav-res" class="${h.startsWith('#/resumenes') ? 'activo' : ''}">Subir resumen<span id="nav-res-n" class="notif hidden"></span></a>` + link('#/medicos', 'Médicos') : '') +
+  const activo = href => h.startsWith(href) || (href === '#/pacientes' && h.startsWith('#/paciente/'));
+  const link = (href, largo, corto, id) => `<a href="${href}" ${id ? `id="${id}"` : ''} class="${activo(href) ? 'activo' : ''}"><span class="l-largo">${largo}</span><span class="l-corto">${corto || largo}</span>${id ? `<span id="${id}-n" class="notif hidden"></span>` : ''}</a>`;
+  $('#nav').innerHTML = link('#/inicio', 'Inicio') + link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
+    link('#/notificaciones', 'Notificaciones', 'Avisos', 'nav-not') +
+    (ME.esGarrahan ? link('#/resumenes', 'Subir resumen', 'Resúmenes', 'nav-res') + link('#/medicos', 'Médicos') : '') +
     (ME.rol === 'admin' && !ME.sinCuenta ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
-    (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil') + `<button id="salir">Salir</button>`) +
+    (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil', 'Perfil') + `<button id="salir">Salir</button>`) +
     `<span class="usuario">${esc(ME.nombre)}${ME.esGarrahan ? '' : ' · ' + esc(ME.centro)}</span>`;
   if ($('#salir')) $('#salir').onclick = async () => { await api('POST', '/logout').catch(() => {}); ME = null; location.hash = '#/login'; };
   actualizarAvisoResumenes();
@@ -105,7 +104,7 @@ function renderNav() {
     banner.innerHTML = !ME.sinCuenta ? '' : ME.simulando
       ? `<div class="simulando">Estás viendo la app como <b>${esc(ME.nombre)}</b> (${esc(ME.centro)}), igual que la va a ver ese médico. <button class="btn chico" id="sim-salir">Volver a Lazos Garrahan</button></div>`
       : `<div class="simular"><button class="btn chico sec" id="sim-entrar">Ver como médico de provincia</button></div>`;
-    if ($('#sim-salir')) $('#sim-salir').onclick = async () => { await api('POST', '/simular', {}); ME = await api('GET', '/me'); location.hash = '#/pacientes'; router(); };
+    if ($('#sim-salir')) $('#sim-salir').onclick = async () => { await api('POST', '/simular', {}); ME = await api('GET', '/me'); location.hash = '#/inicio'; router(); };
     if ($('#sim-entrar')) $('#sim-entrar').onclick = async () => {
       const ms = await api('GET', '/medicos');
       if (!ms.length) return modal(`<h2>Ver como médico de provincia</h2><p>Primero cargá algún médico en “Médicos”.</p><div class="acciones mt"><button class="btn" data-cerrar>Entendido</button></div>`);
@@ -114,7 +113,7 @@ function renderNav() {
         <div class="acciones mt"><button class="btn" type="submit">Ver la app como este médico</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
       $('#fm').onsubmit = async e => {
         e.preventDefault();
-        try { await api('POST', '/simular', formData(e.target)); ME = await api('GET', '/me'); cerrarModal(); location.hash = '#/pacientes'; router(); } catch (err) { mostrarError(e.target, err); }
+        try { await api('POST', '/simular', formData(e.target)); ME = await api('GET', '/me'); cerrarModal(); location.hash = '#/inicio'; router(); } catch (err) { mostrarError(e.target, err); }
       };
     };
   }
@@ -152,6 +151,7 @@ const rutas = [
   [/^#\/resumenes$/, vistaResumenes],
   [/^#\/notificaciones$/, vistaNotificaciones],
   [/^#\/password$/, vistaPassword],
+  [/^#\/inicio$/, vistaInicio],
   [/^#\/pacientes$/, vistaPacientes],
   [/^#\/paciente\/nuevo$/, () => vistaFormPaciente(null)],
   [/^#\/paciente\/([\w-]+)\/editar$/, m => vistaFormPaciente(m[1])],
@@ -169,7 +169,7 @@ async function router() {
     try { ME = await api('GET', '/me'); } catch (e) { return; }
   }
   if (ME && ME.debe_cambiar && location.hash !== '#/password') { location.hash = '#/password'; return; }
-  if (ME && (['#/login', '#/registro'].includes(location.hash) || !location.hash || location.hash === '#/')) { location.hash = '#/pacientes'; return; }
+  if (ME && (['#/login', '#/registro'].includes(location.hash) || !location.hash || location.hash === '#/')) { location.hash = '#/inicio'; return; }
   renderNav();
   for (const [re, fn] of rutas) {
     const m = location.hash.match(re);
@@ -179,7 +179,7 @@ async function router() {
       return;
     }
   }
-  location.hash = ME ? '#/pacientes' : '#/login';
+  location.hash = ME ? '#/inicio' : '#/login';
 }
 window.addEventListener('hashchange', router);
 router();
@@ -199,7 +199,7 @@ function vistaLogin() {
   </div></div>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
-    try { await api('POST', '/login', formData(e.target)); ME = await api('GET', '/me'); location.hash = ME.debe_cambiar ? '#/password' : '#/pacientes'; }
+    try { await api('POST', '/login', formData(e.target)); ME = await api('GET', '/me'); location.hash = ME.debe_cambiar ? '#/password' : '#/inicio'; }
     catch (err) { mostrarError(e.target, err); }
   };
 }
@@ -220,50 +220,98 @@ function vistaPassword() {
     e.preventDefault();
     const d = formData(e.target);
     if (d.nueva !== d.nueva2) return mostrarError(e.target, new Error('Las contraseñas no coinciden'));
-    try { await api('POST', '/password', d); ME.debe_cambiar = 0; toast('Contraseña actualizada'); location.hash = '#/pacientes'; }
+    try { await api('POST', '/password', d); ME.debe_cambiar = 0; toast('Contraseña actualizada'); location.hash = '#/inicio'; }
     catch (err) { mostrarError(e.target, err); }
   };
 }
 
-// ============================================================ Lista de pacientes
+// ============================================================ Inicio: lo pendiente de cada uno
+const diasDesde = f => { if (!f) return Infinity; const d = f.length > 10 ? new Date(f.replace(' ', 'T') + 'Z') : new Date(f + 'T00:00'); return Math.floor((Date.now() - d) / 864e5); };
+const sinControl = p => !esPre(p) && diasDesde(p.ultimo_control) > 182;
+const masDias = (f, n) => { const d = new Date(f + 'T00:00'); d.setDate(d.getDate() + n); return iso(d); };
+function proximoTurno(ts, pid) {
+  return ts.filter(t => String(t.patient_id) === String(pid) && t.estado === 'Confirmado' && t.fecha_turno >= hoy())
+    .sort((a, b) => (a.fecha_turno + a.hora).localeCompare(b.fecha_turno + b.hora))[0];
+}
+async function vistaInicio() {
+  const [ps, ts, ns, rs] = await Promise.all([api('GET', '/pacientes'), api('GET', '/turnos'), api('GET', '/notificaciones?noleidas=1'),
+    ME.esGarrahan ? api('GET', '/resumenes?estado=Pendiente') : Promise.resolve([])]);
+  const nom = x => `${esc(x.apellido)}, ${esc(x.nombre)}`;
+  const lim = 6;
+  const lista = (xs, fila) => xs.length ? `<div class="ini-lista">${xs.slice(0, lim).map(fila).join('')}</div>${xs.length > lim ? `<p class="muted">y ${xs.length - lim} más</p>` : ''}` : '<p class="ini-vacio">Nada pendiente.</p>';
+  const tarjeta = (titulo, xs, color, fila, pie) => `<section class="ini-tarjeta c-${color}"><header><h2>${titulo}</h2><span class="ini-n">${xs.length}</span></header>${lista(xs, fila)}${pie || ''}</section>`;
+  const filaPac = (p, extra) => `<a class="ini-item" href="#/paciente/${esc(p.id)}"><b>${nom(p)}</b><span>${extra}</span></a>`;
+  const sin6 = ps.filter(sinControl), colon = ps.filter(p => p.colonizado);
+  const porConfirmar = ts.filter(t => t.estado === 'Solicitado').sort((a, b) => (a.creado || '').localeCompare(b.creado || ''));
+  const semana = ts.filter(t => t.estado === 'Confirmado' && t.fecha_turno >= hoy() && t.fecha_turno <= masDias(hoy(), 7))
+    .sort((a, b) => (a.fecha_turno + a.hora).localeCompare(b.fecha_turno + b.hora));
+  const novedades = tarjeta('Novedades sin leer', ns, 'azul', n => `<a class="ini-item" href="${esc(n.link || '#/notificaciones')}" data-not="${esc(n.id)}"><b>${esc(n.texto)}</b><span>${fmt(n.creado)}</span></a>`,
+    ns.length ? '<a class="ini-pie" href="#/notificaciones">Ver todas las notificaciones →</a>' : '');
+  const filaTurnoPend = t => `<a class="ini-item" href="#/${ME.esGarrahan ? 'paciente/' + esc(t.patient_id) + '/turnos' : 'turnos'}"><b>${nom(t)}</b><span>${esc(t.tipo === 'Seguimiento' ? 'Nuevo control' : t.tipo || '')}${ME.esGarrahan ? ' · ' + esc(t.medico_nombre || '') : ''} · pedido hace ${diasDesde(t.creado)} días${diasDesde(t.creado) > 7 ? ' <em class="atrasado">sin respuesta</em>' : ''}</span></a>`;
+  const filaTurno = t => `<a class="ini-item" href="#/${ME.esGarrahan ? 'paciente/' + esc(t.patient_id) + '/turnos' : 'turnos'}"><b>${nom(t)}</b><span>${fmt(t.fecha_turno)} de ${esc(t.hora)} a ${esc(finFranja(t.hora))}${ME.esGarrahan ? ' · ' + esc(t.medico_nombre || '') : ''}${t.lugar ? ' · ' + esc(t.lugar) : ''}</span></a>`;
+  const tarjetas = ME.esGarrahan ? [
+    tarjeta('Resúmenes por subir', rs, 'rojo', r => `<a class="ini-item" href="#/resumenes"><b>${nom(r)}</b><span>lo pidió ${esc(r.medico_nombre || 'un médico')}${r.provincia ? ' (' + esc(r.provincia) + ')' : ''} · ${fmt(r.creado)}</span></a>`,
+      rs.length ? '<a class="ini-pie" href="#/resumenes">Ir a Subir resumen →</a>' : ''),
+    novedades,
+    tarjeta('Turnos sin confirmar', porConfirmar, 'naranja', filaTurnoPend),
+    tarjeta('Turnos de los próximos 7 días', semana, 'verde', filaTurno),
+    tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `${esc(p.provincia)} · último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`)),
+    tarjeta('Pacientes colonizados', colon, 'rojo', p => filaPac(p, `Germen: ${esc(p.germen || 'sin dato')} · ${esc(p.provincia)}`))
+  ] : [
+    tarjeta('Mis turnos de los próximos 7 días', semana, 'verde', filaTurno, '<a class="ini-pie" href="#/turnos">Ver mi agenda →</a>'),
+    tarjeta('Pedidos de turno por confirmar', porConfirmar, 'naranja', filaTurnoPend),
+    novedades,
+    tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`)),
+    tarjeta('Pacientes colonizados', colon, 'rojo', p => filaPac(p, `Germen: ${esc(p.germen || 'sin dato')}`))
+  ];
+  const post = ps.filter(p => !esPre(p)).length;
+  $('#app').innerHTML = `<div class="fila"><div><h1>Hola, ${esc(ME.nombre)}</h1>
+      <div class="muted">${ps.length} pacientes${ME.esGarrahan ? ' en la red' : ' en ' + esc(ME.centro)} · ${post} post-trasplante · ${ps.length - post} pre-trasplante</div></div>
+      <div class="acciones"><a class="btn sec" href="#/pacientes">Ver pacientes</a><a class="btn" href="#/paciente/nuevo">+ Cargar paciente</a></div></div>
+    <div class="ini-grid mt">${tarjetas.join('')}</div>`;
+  document.querySelectorAll('[data-not]').forEach(a => a.addEventListener('click', () => { api('POST', '/notificaciones/leer', { id: a.dataset.not }).then(actualizarNotificaciones).catch(() => {}); }));
+}
+
+// ============================================================ Lista de pacientes (con filtros)
 async function vistaPacientes() {
+  const [ps, ts] = await Promise.all([api('GET', '/pacientes'), api('GET', '/turnos')]);
+  const provs = [...new Set(ps.map(p => p.provincia))].sort((a, b) => a.localeCompare(b, 'es'));
   $('#app').innerHTML = `
-    <div class="fila"><div><h1>Pacientes trasplantados</h1>
+    <div class="fila"><div><h1>Pacientes</h1>
       <div class="muted">${ME.esGarrahan ? 'Todos los pacientes de la red' : 'Pacientes con seguimiento en ' + esc(ME.centro)}</div></div>
       <a class="btn" href="#/paciente/nuevo">+ Cargar paciente</a></div>
-    <div id="alertas"></div>
-    <div id="stats" class="stats mt"></div>
-    <div class="card fila">
+    <div class="card filtros mt">
       <input id="q" placeholder="Buscar por apellido, nombre o DNI…" class="flex1">
+      ${ME.esGarrahan ? `<select id="f-prov"><option value="">Todas las provincias</option>${opciones(provs)}</select>` : ''}
+      <select id="f-etapa"><option value="">Pre y post-trasplante</option>${opciones(ETAPAS)}</select>
+      <div class="chips">
+        <label class="chip"><input type="checkbox" id="f-colon"> Colonizados</label>
+        <label class="chip"><input type="checkbox" id="f-sin"> Sin control +6 meses</label>
+        <label class="chip"><input type="checkbox" id="f-turno"> Con turnos pendientes</label>
+      </div>
     </div>
     <div id="lista"></div>`;
-  const cargar = async () => {
-    const qs = new URLSearchParams({ q: $('#q').value });
-    const ps = await api('GET', '/pacientes?' + qs);
-    const turnos = ps.reduce((s, p) => s + p.turnos_pendientes, 0);
-    const sin6m = ps.filter(p => !p.ultimo_control || (Date.now() - new Date(p.ultimo_control)) > 182 * 864e5).length;
-    $('#stats').innerHTML = `<div class="stat"><b>${ps.length}</b>Pacientes</div>
-      <div class="stat"><b>${turnos}</b>Turnos pendientes</div>
-      <div class="stat"><b>${sin6m}</b>Sin control en 6 meses</div>`;
-    $('#lista').innerHTML = !ps.length ? '<div class="card muted">No hay pacientes cargados.</div>' : `
-      <div class="tabla-scroll"><table><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Fecha TH</th><th>Tiempo post-TH</th><th>Seguimiento</th><th>Inmunosupresión</th><th>Último control</th><th>Turnos</th></tr></thead><tbody>
-      ${ps.map(p => `<tr class="clic" data-id="${p.id}">
-        <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}${p.colonizado ? `<br><span class="badge b-colon" title="Paciente colonizado">⚠ Colonizado${p.germen ? ': ' + esc(p.germen) : ''}</span>` : ''}</td><td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
-        <td>${esPre(p) ? '<span class="badge b-pre">Pre-TH</span>' : fmt(p.fecha_th)}</td><td class="nw">${esPre(p) ? '—' : edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
-        <td>${isTexto(p.inmunosupresion).map(esc).join('<br>')}</td>
+  const pintar = () => {
+    const q = $('#q').value.trim().toLowerCase(), pv = $('#f-prov') ? $('#f-prov').value : '', et = $('#f-etapa').value;
+    const xs = ps.filter(p => (!q || (p.apellido + ' ' + p.nombre + ' ' + p.dni).toLowerCase().includes(q)) && (!pv || p.provincia === pv)
+      && (!et || (p.etapa || 'Post-trasplante') === et) && (!$('#f-colon').checked || p.colonizado) && (!$('#f-sin').checked || sinControl(p))
+      && (!$('#f-turno').checked || p.turnos_pendientes > 0));
+    $('#lista').innerHTML = !xs.length ? `<div class="card muted">${ps.length ? 'Ningún paciente coincide con los filtros.' : 'No hay pacientes cargados.'}</div>` : `
+      <p class="muted">${xs.length} de ${ps.length} pacientes</p>
+      <div class="tabla-scroll"><table class="stack"><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Trasplante</th><th>Provincia</th><th>Último control</th><th>Próximo turno</th></tr></thead><tbody>
+      ${xs.map(p => { const pt = proximoTurno(ts, p.id); return `<tr class="clic" data-id="${esc(p.id)}">
+        <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}<div class="alertas-mini">${p.colonizado ? `<span class="badge b-colon">⚠ ${esc(p.germen || 'Colonizado')}</span>` : ''}${sinControl(p) ? '<span class="badge b-cancelado">Sin control +6 m</span>' : ''}${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</div></td>
+        <td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
+        <td>${esPre(p) ? '<span class="badge b-pre">Pre-TH</span>' : `<span class="nw">${edad(p.fecha_th)}</span> <span class="muted">post-TH</span>`}</td>
+        <td>${esc(p.provincia)}</td>
         <td>${p.ultimo_control ? fmt(p.ultimo_control) : '<span class="muted">—</span>'}</td>
-        <td>${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</td>
-      </tr>`).join('')}</tbody></table></div>`;
+        <td>${pt ? `<span class="nw">${fmt(pt.fecha_turno)} ${esc(pt.hora)}</span>` : '<span class="muted">—</span>'}</td>
+      </tr>`; }).join('')}</tbody></table></div>`;
     document.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#/paciente/' + tr.dataset.id);
   };
-  if (ME.esGarrahan) api('GET', '/resumenes?estado=Pendiente').then(rs => {
-    if (!rs.length) return;
-    $('#alertas').innerHTML = `<div class="alerta-resumen mt"><div><b>${rs.length} ${rs.length === 1 ? 'pedido' : 'pedidos'} de resumen del último control</b>
-      <ul>${rs.slice(0, 4).map(r => `<li>${esc(r.apellido)}, ${esc(r.nombre)} · DNI ${esc(r.dni)} — lo pidió ${esc(r.medico_nombre || 'un médico')}${r.provincia ? ' (' + esc(r.provincia) + ')' : ''} el ${fmt(r.creado)}</li>`).join('')}</ul>
-      ${rs.length > 4 ? `<span class="muted">y ${rs.length - 4} más</span>` : ''}</div><a class="btn" href="#/resumenes">Subir resumen</a></div>`;
-  }).catch(() => {});
-  let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(cargar, 250); };
-  await cargar();
+  $('#q').oninput = pintar;
+  ['#f-prov', '#f-etapa', '#f-colon', '#f-sin', '#f-turno'].forEach(sel => { if ($(sel)) $(sel).onchange = pintar; });
+  pintar();
 }
 
 // ============================================================ Alta / edición de paciente
@@ -303,7 +351,7 @@ async function vistaFormPaciente(id) {
         <div class="ancho"><label>Medicación de base (además de la inmunosupresión)</label><textarea name="medicacion_base" placeholder="Ej: ácido ursodesoxicólico 150 mg c/12 h, vitamina D…">${esc(p.medicacion_base)}</textarea></div>
         <div class="ancho"><label>Complicaciones (si tuvo, ¿cuáles?)</label><textarea name="complicaciones" placeholder="Ej: estenosis biliar 2021, PTLD…">${esc(p.complicaciones)}</textarea></div>
         <div><label>Esquema de vacunas</label><select name="vacunas"><option value="">Sin dato</option>${opciones(VACUNAS, p.vacunas)}</select></div>
-      </div><p class="muted">Si elegís “Completar en ciudad de origen”, se pide automáticamente turno en el vacunatorio (pestaña Especialidades).</p></fieldset>
+      </div></fieldset>
       <div class="acciones"><button class="btn" type="submit">Guardar</button><a class="btn sec" href="${id ? '#/paciente/' + id : '#/pacientes'}">Cancelar</a></div>
     </form>`;
   const et = $('#etapa'), fth = $('[name=fecha_th]');
@@ -331,16 +379,21 @@ async function vistaFormPaciente(id) {
 }
 
 // ============================================================ Ficha del paciente
+const TAB_ANTERIOR = { evolucion: 'laboratorio', controles: 'linea', especialidades: 'linea' };
 async function vistaPaciente(id, tab) {
-  tab = tab || 'evolucion';
-  const { paciente: p, controles, turnos, especialidades = [], documentos = [], resumenes = [] } = await api('GET', '/pacientes/' + id);
+  tab = TAB_ANTERIOR[tab] || tab || 'linea';
+  const { paciente: p, controles, turnos, documentos = [], resumenes = [] } = await api('GET', '/pacientes/' + id);
   const resPend = resumenes.find(r => r.estado === 'Pendiente'), resUlt = resumenes.find(r => r.estado === 'Enviado');
   const pend = turnos.filter(t => ['Solicitado', 'Confirmado'].includes(t.estado)).length;
-  const pendEsp = especialidades.filter(x => ['Pendiente', 'Disponible'].includes(x.estado)).length;
+  const ultG = controles.find(c => c.origen === 'Garrahan'), ultP = controles.find(c => c.origen === 'Provincia');
+  const hace = f => f === hoy() ? 'hoy' : 'hace ' + edad(f, hoy());
+  const prox = proximoTurno(turnos, p.id), pedido = turnos.find(t => t.estado === 'Solicitado');
+  const sinCtrl = sinControl({ etapa: p.etapa, ultimo_control: (controles[0] || {}).fecha });
   $('#app').innerHTML = `
-    <div class="card">
+    <div class="card ficha">
       <div class="fila"><div><h1>${esc(p.apellido)}, ${esc(p.nombre)}</h1>
-        <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span> <span class="badge ${esPre(p) ? 'b-pre' : 'b-asignado'}">${esc(p.etapa || 'Post-trasplante')}</span></div>
+        <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · ${esc(p.provincia)}</span>
+        <span class="badge ${esPre(p) ? 'b-pre' : 'b-asignado'}">${esc(p.etapa || 'Post-trasplante')}${esPre(p) ? '' : ' · ' + edad(p.fecha_th)}</span></div>
         <div class="acciones">
           ${ME.esGarrahan ? `
           <button class="btn" id="b-pdf">Cargar PDF</button>
@@ -352,32 +405,39 @@ async function vistaPaciente(id, tab) {
           <button class="btn sec" id="b-biblio">Bibliografía Lazos</button>`}
         </div></div>
       ${p.colonizado ? `<div class="alerta-colon"><b>⚠ Paciente colonizado</b>${p.germen ? ` — germen: <b>${esc(p.germen)}</b>` : ''}</div>` : ''}
+      ${sinCtrl ? '<div class="aviso">Sin controles en los últimos 6 meses.</div>' : ''}
       ${resPend ? `<div class="aviso">${ME.esGarrahan ? `<b>${esc(resPend.medico_nombre || 'El médico')}</b> pidió el resumen del último control el ${fmt(resPend.creado)}. Subilo con “Cargar PDF”.` : `Pediste el resumen del último control el ${fmt(resPend.creado)}. Lazos lo va a subir a “Documentos”.`}</div>`
         : (!ME.esGarrahan && resUlt ? `<div class="ok">El resumen que pediste ya está en <a href="#/paciente/${id}/documentos">Documentos</a>.</div>` : '')}
-      <div class="datos">
-        <div><span>Fecha de nacimiento</span>${fmt(p.fecha_nac)}</div>
-        <div><span>Fecha de trasplante</span>${esPre(p) ? 'Pre-trasplante (todavía no trasplantado)' : `${fmt(p.fecha_th)} (${edad(p.fecha_th)} post-TH; edad al TH ${edad(p.fecha_nac, p.fecha_th)})`}</div>
-        <div><span>Diagnóstico de base</span>${esc(p.diagnostico) || '—'}</div>
-        <div><span>Médico/a referente</span>${esc(p.medico_referente) || '—'}</div>
-        <div><span>Contacto</span>${esc(p.contacto) || '—'}</div>
-        <div><span>Inmunosupresión actual</span>${isTexto(p.inmunosupresion).map(esc).join('<br>') || '—'}</div>
-        <div><span>Medicación de base</span>${esc(p.medicacion_base) || '—'}</div>
-        <div><span>Complicaciones</span>${esc(p.complicaciones) || 'Sin complicaciones registradas'}</div>
-        <div><span>Esquema de vacunas</span>${p.vacunas === 'Completo' ? '<span class="badge b-realizado">Completo</span>' : p.vacunas ? `<span class="badge b-solicitado">${esc(p.vacunas)}</span>` : '—'}</div>
-        <div><span>Último control en Garrahan</span>${(() => { const u = controles.find(c => c.origen === 'Garrahan'); return u ? `<b>${fmt(u.fecha)}</b> <span class="muted">(${u.fecha === hoy() ? 'hoy' : 'hace ' + edad(u.fecha, hoy())})</span>` : 'Sin controles en Garrahan'; })()}</div>
-        <div><span>Sexo</span>${esc(p.sexo) || '—'}</div>
-        <div><span>Último control en provincia</span>${(() => { const u = controles.find(c => c.origen === 'Provincia'); return u ? `<b>${fmt(u.fecha)}</b> · ${esc(u.centro)} <span class="muted">(${u.fecha === hoy() ? "hoy" : "hace " + edad(u.fecha, hoy())})</span>` : 'Sin controles en provincia'; })()}</div>
+      <div class="claves">
+        <div><span>Inmunosupresión</span>${isTexto(p.inmunosupresion).map(esc).join('<br>') || '—'}</div>
+        <div><span>Último control Garrahan</span>${ultG ? `<b>${fmt(ultG.fecha)}</b> <small>${hace(ultG.fecha)}</small>` : '—'}</div>
+        <div><span>Último control en provincia</span>${ultP ? `<b>${fmt(ultP.fecha)}</b> <small>${hace(ultP.fecha)} · ${esc(ultP.centro)}</small>` : '—'}</div>
+        <div><span>Próximo turno</span>${prox ? `<b>${fmt(prox.fecha_turno)} ${esc(prox.hora)}</b> <small>${esc(prox.lugar || '')}</small>` : pedido ? '<small>Pedido, sin confirmar</small>' : '—'}</div>
       </div>
+      <details class="mas-datos"><summary>Más datos del paciente</summary>
+        <div class="datos">
+          <div><span>Fecha de nacimiento</span>${fmt(p.fecha_nac)}</div>
+          <div><span>Sexo</span>${esc(p.sexo) || '—'}</div>
+          <div><span>Fecha de trasplante</span>${esPre(p) ? 'Pre-trasplante' : `${fmt(p.fecha_th)} (edad al TH ${edad(p.fecha_nac, p.fecha_th)})`}</div>
+          <div><span>Diagnóstico de base</span>${esc(p.diagnostico) || '—'}</div>
+          <div><span>Médico/a referente</span>${esc(p.medico_referente) || '—'}</div>
+          <div><span>Contacto</span>${esc(p.contacto) || '—'}</div>
+          <div><span>Medicación de base</span>${esc(p.medicacion_base) || '—'}</div>
+          <div><span>Complicaciones</span>${esc(p.complicaciones) || 'Sin complicaciones registradas'}</div>
+          <div><span>Esquema de vacunas</span>${p.vacunas === 'Completo' ? '<span class="badge b-realizado">Completo</span>' : p.vacunas ? `<span class="badge b-solicitado">${esc(p.vacunas)}</span>` : '—'}</div>
+        </div>
+      </details>
     </div>
     <div class="tabs">
-      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['turnos', `Turnos (${pend} pendientes)`], ['especialidades', `Especialidades (${pendEsp} pendientes)`], ['documentos', `Documentos (${documentos.length})`]]
+      ${[['linea', 'Línea de tiempo'], ['laboratorio', 'Laboratorio y eco'], ['turnos', `Turnos${pend ? ' (' + pend + ')' : ''}`], ['documentos', `Documentos (${documentos.length})`]]
         .map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'activo' : ''}">${t}</button>`).join('')}
     </div>
     <div id="panel"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => history.replaceState(null, '', '#/paciente/' + id + '/' + b.dataset.tab) || vistaPaciente(id, b.dataset.tab));
   if ($('#b-turno')) $('#b-turno').onclick = () => modalTurno(p);
   if ($('#b-biblio')) $('#b-biblio').onclick = () => toast('Bibliografía Lazos: próximamente');
-  if ($('#b-pdf')) $('#b-pdf').onclick = () => modalCargarPdf(p, async tipo => { await vistaPaciente(id, tipo === 'control' ? 'controles' : 'documentos'); actualizarAvisoResumenes(); });
+  if ($('#b-pdf')) $('#b-pdf').onclick = () => modalCargarPdf(p, async tipo => { await vistaPaciente(id, tipo === 'control' ? 'linea' : 'documentos'); actualizarAvisoResumenes(); });
+  if ($('#b-crec')) $('#b-crec').onclick = () => modalCrecimiento(p, controles);
   if ($('#b-resumen')) $('#b-resumen').onclick = async () => {
     try {
       await api('POST', `/pacientes/${id}/resumen`, {});
@@ -389,32 +449,11 @@ async function vistaPaciente(id, tab) {
     } catch (e) { alert(e.message); }
   };
 
-  const panel = $('#panel');
-  if (tab === 'evolucion') panel.innerHTML = tablaEvolucion(controles);
-  if (tab === 'controles') {
-    panel.innerHTML = controles.length ? controles.map(c => c.pdf_url ? `<div class="item item-pdf">
-      <div class="fila"><div><b>${fmt(c.fecha)}</b> <span class="badge b-garrahan-pdf">Control Garrahan</span> <span class="muted">en PDF${c.pdf_nombre ? ' · ' + esc(c.pdf_nombre) : ''}</span></div>
-      <div class="acciones noprint"><a class="btn chico violeta" target="_blank" rel="noopener" href="${esc(c.pdf_url)}">Ver PDF</a>
-      ${ME.rol === 'admin' ? `<button class="btn chico peligro" data-del-pdf="${esc(c.documento_id)}">Eliminar</button>` : ''}</div></div></div>` : `<div class="item">
-      <div class="fila"><div><b>${fmt(c.fecha)}</b> ${badge(c.origen === 'Garrahan' ? 'Garrahan' : 'Provincia')} <span class="muted">${esc(c.centro)} · cargó ${esc(c.cargado_por_nombre)}</span></div>
-      ${(c.cargado_por === ME.id || ME.rol === 'admin' || ME.editaTodo) ? `<div class="acciones noprint">${c.origen === 'Provincia' ? botonWpp(p, c, true) : ''}<a class="btn chico sec" href="#/paciente/${id}/control/${c.id}">Editar</a><button class="btn chico peligro" data-del="${c.id}">Eliminar</button></div>` : ''}</div>
-      ${detalleControl(c)}
-      ${c.origen === 'Provincia' ? `<div class="acciones mt noprint"><button class="btn chico" data-hc="${esc(c.id)}">Resumen de HC</button></div>` : ''}</div>`).join('') : '<div class="card muted">Sin controles cargados.</div>';
-    panel.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => modalResumenHC(p, controles.find(c => String(c.id) === b.dataset.hc)));
-    panel.querySelectorAll('[data-del-pdf]').forEach(b => b.onclick = async () => {
-      if (!await confirmar('¿Eliminar este control en PDF? Se borra también el archivo.')) return;
-      try { await api('DELETE', '/documentos/' + b.dataset.delPdf); toast('Control eliminado'); vistaPaciente(id, 'controles'); } catch (e) { alert(e.message); }
-    });
-    panel.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-      if (!await confirmar('¿Eliminar este control? Quedará registrado en la auditoría.')) return;
-      try { await api('DELETE', `/pacientes/${id}/controles/${b.dataset.del}`); toast('Control eliminado'); vistaPaciente(id, 'controles'); } catch (e) { alert(e.message); }
-    });
-  }
-  if (tab === 'turnos') panel.innerHTML = tablaTurnos(turnos, false);
-  if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'), turnos, p);
-  if (tab === 'especialidades') panelEspecialidades(panel, p, especialidades, () => vistaPaciente(id, 'especialidades'));
-  if (tab === 'documentos') panelDocumentos(panel, p, documentos, () => vistaPaciente(id, 'documentos'));
-  if ($('#b-crec')) $('#b-crec').onclick = () => modalCrecimiento(p, controles);
+  const panel = $('#panel'), recargar = t => vistaPaciente(id, t || tab);
+  if (tab === 'linea') panelLinea(panel, p, { controles, turnos, documentos, resumenes }, recargar);
+  if (tab === 'laboratorio') panelLaboratorio(panel, controles);
+  if (tab === 'turnos') { panel.innerHTML = tablaTurnos(turnos, false); enlazarTurnos(panel, () => recargar('turnos'), turnos, p); }
+  if (tab === 'documentos') panelDocumentos(panel, p, documentos, () => recargar('documentos'));
   if (AVISO) {
     const c = AVISO; AVISO = null;
     modal(`<h2>Control guardado</h2><p>Avisale al equipo de Lazos que cargaste este control:</p>
@@ -422,25 +461,118 @@ async function vistaPaciente(id, tab) {
   }
 }
 
+// Línea de tiempo: todo lo que pasó con el paciente, de lo más reciente a lo más antiguo
+function panelLinea(panel, p, { controles, turnos, documentos, resumenes }, recargar) {
+  const ev = [];
+  const fechaDe = f => String(f || '').slice(0, 10);
+  controles.forEach(c => ev.push({ f: c.fecha, o: c.creado || '', k: 'control', c }));
+  const conControl = new Set(controles.filter(c => c.documento_id != null).map(c => String(c.documento_id)));
+  documentos.filter(d => !conControl.has(String(d.id))).forEach(d => ev.push({ f: fechaDe(d.creado), o: d.creado || '', k: 'doc', d }));
+  turnos.forEach(t => ev.push({ f: t.fecha_turno || fechaDe(t.creado), o: t.creado || '', k: 'turno', t }));
+  resumenes.forEach(r => { ev.push({ f: fechaDe(r.creado), o: r.creado || '', k: 'resumen', r }); if (r.atendido) ev.push({ f: fechaDe(r.atendido), o: r.atendido, k: 'resumen-ok', r }); });
+  ev.sort((a, b) => (b.f + b.o).localeCompare(a.f + a.o));
+  const filtros = [['todo', 'Todo'], ['control', 'Controles'], ['turno', 'Turnos'], ['doc', 'Documentos y resúmenes']];
+  const grupo = e => e.k === 'control' ? 'control' : e.k === 'turno' ? 'turno' : 'doc';
+  const tarjeta = e => {
+    if (e.k === 'control' && e.c.pdf_url) { const c = e.c; return `<div class="item item-pdf">
+      <div class="fila"><div><b>${fmt(c.fecha)}</b> <span class="badge b-garrahan-pdf">Control Garrahan</span> <span class="muted">en PDF${c.pdf_nombre ? ' · ' + esc(c.pdf_nombre) : ''}</span></div>
+      <div class="acciones noprint"><a class="btn chico violeta" target="_blank" rel="noopener" href="${esc(c.pdf_url)}">Ver PDF</a>
+      ${ME.rol === 'admin' ? `<button class="btn chico peligro" data-del-pdf="${esc(c.documento_id)}">Eliminar</button>` : ''}</div></div></div>`; }
+    if (e.k === 'control') { const c = e.c; return `<div class="item ${c.origen === 'Provincia' ? 'item-prov' : ''}">
+      <div class="fila"><div><b>${fmt(c.fecha)}</b> ${badge(c.origen === 'Garrahan' ? 'Garrahan' : 'Provincia')} <span class="muted">Control · ${esc(c.centro)}${c.cargado_por_nombre ? ' · ' + esc(c.cargado_por_nombre) : ''}</span></div>
+      ${(c.cargado_por === ME.id || ME.rol === 'admin' || ME.editaTodo) ? `<div class="acciones noprint">${c.origen === 'Provincia' && !ME.esGarrahan ? botonWpp(p, c, true) : ''}<a class="btn chico sec" href="#/paciente/${esc(p.id)}/control/${esc(c.id)}">Editar</a><button class="btn chico peligro" data-del="${esc(c.id)}">Eliminar</button></div>` : ''}</div>
+      ${detalleControl(c)}
+      ${c.origen === 'Provincia' ? `<div class="acciones mt noprint"><button class="btn chico" data-hc="${esc(c.id)}">Resumen de HC</button></div>` : ''}</div>`; }
+    if (e.k === 'doc') { const d = e.d; return `<div class="item tl-chico"><div class="fila"><div><b>${fmt(d.creado)}</b> <span class="badge b-garrahan-pdf">Documento</span> ${esc(d.nombre)}</div>
+      <div class="acciones"><a class="btn chico violeta" target="_blank" rel="noopener" href="${esc(d.url)}">Ver PDF</a></div></div></div>`; }
+    if (e.k === 'turno') { const t = e.t; return `<div class="item tl-chico"><div class="fila"><div><b>${t.fecha_turno ? fmt(t.fecha_turno) : fmt(t.creado)}</b>
+      <span class="badge ${esIntercurrencia(t) ? 'b-urgente' : 'b-asignado'}">Turno · ${esc(t.tipo === 'Seguimiento' ? 'Nuevo control' : t.tipo || 'Nuevo control')}</span> ${badge(t.estado)}
+      <span class="muted">${t.fecha_turno ? `${esc(t.hora)} a ${esc(finFranja(t.hora))}${t.lugar ? ' · ' + esc(t.lugar) : ''}` : 'pedido' + (t.fecha_aprox ? ' · fecha aproximada: ' + esc(t.fecha_aprox) : '')}${t.medico_nombre ? ' · ' + esc(t.medico_nombre) : ''}</span></div>
+      <div class="acciones"><button class="btn chico sec" data-ir="turnos">Ver turno</button></div></div>
+      ${t.pedido || t.observaciones ? `<div class="muted mt">${esc(t.pedido || '')}${t.pedido && t.observaciones ? ' · ' : ''}${esc(t.observaciones || '')}</div>` : ''}</div>`; }
+    if (e.k === 'resumen') return `<div class="item tl-chico"><b>${fmt(e.r.creado)}</b> <span class="badge b-solicitado">Resumen</span> ${esc(e.r.medico_nombre || 'El médico')} pidió el resumen del último control</div>`;
+    if (e.k === 'resumen-ok') return `<div class="item tl-chico"><b>${fmt(e.r.atendido)}</b> <span class="badge b-realizado">Resumen</span> Lazos Garrahan envió el resumen <a href="#/paciente/${esc(p.id)}/documentos">(ver en Documentos)</a></div>`;
+    return '';
+  };
+  const pintar = filtro => {
+    const xs = ev.filter(e => filtro === 'todo' || grupo(e) === filtro);
+    let mes = '', html = '';
+    for (const e of xs) {
+      const m = (e.f || '').slice(0, 7);
+      if (m !== mes) { mes = m; const [a, mm] = m.split('-'); html += `<h3 class="tl-mes">${mm ? MESES[+mm - 1] + ' ' + a : 'Sin fecha'}</h3>`; }
+      html += `<div class="tl-ev tl-${grupo(e)}">${tarjeta(e)}</div>`;
+    }
+    $('#tl-cuerpo').innerHTML = html || '<div class="card muted">Todavía no hay nada para mostrar.</div>';
+    enlazar();
+  };
+  panel.innerHTML = `<div class="chips tl-filtros">${filtros.map(([k, t], i) => `<label class="chip"><input type="radio" name="tl-f" value="${k}" ${i ? '' : 'checked'}> ${t}</label>`).join('')}</div>
+    <div class="linea" id="tl-cuerpo"></div>`;
+  const enlazar = () => {
+    panel.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => { history.replaceState(null, '', '#/paciente/' + p.id + '/turnos'); recargar('turnos'); });
+    panel.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => modalResumenHC(p, controles.find(c => String(c.id) === b.dataset.hc)));
+    panel.querySelectorAll('[data-del-pdf]').forEach(b => b.onclick = async () => {
+      if (!await confirmar('¿Eliminar este control en PDF? Se borra también el archivo.')) return;
+      try { await api('DELETE', '/documentos/' + b.dataset.delPdf); toast('Control eliminado'); recargar('linea'); } catch (e) { alert(e.message); }
+    });
+    panel.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      if (!await confirmar('¿Eliminar este control?')) return;
+      try { await api('DELETE', `/pacientes/${p.id}/controles/${b.dataset.del}`); toast('Control eliminado'); recargar('linea'); } catch (e) { alert(e.message); }
+    });
+  };
+  panel.querySelectorAll('[name=tl-f]').forEach(r => r.onchange = () => pintar(r.value));
+  pintar('todo');
+}
+
+// Laboratorio y eco: gráficos de tendencia + tabla de evolución
+const TEND_DEF = ['ggt', 'gpt', 'bt', 'tacrolimus'];
+let TEND_SEL = null;
+function panelLaboratorio(panel, controles) {
+  const conValores = controles.filter(c => !c.pdf_url);
+  const params = LAB.slice(1).flatMap(([, cs]) => cs).filter(([k]) => conValores.some(c => c.lab && c.lab[k] != null));
+  if (!TEND_SEL) TEND_SEL = TEND_DEF.slice();
+  const sel = () => TEND_SEL.filter(k => params.some(([x]) => x === k));
+  panel.innerHTML = `${params.length ? `<div class="card"><h3>Tendencias</h3>
+      <div class="chips">${params.map(([k, l]) => `<label class="chip"><input type="checkbox" value="${k}" ${TEND_SEL.includes(k) ? 'checked' : ''} class="tend-k"> ${esc(l)}</label>`).join('')}</div>
+      <div id="tend" class="crec-grid mt"></div>
+      <p class="muted">Puntos azules: Garrahan · verdes: provincia. Tocá un punto para ver el valor.</p></div>` : ''}
+    <div class="mt">${tablaEvolucion(controles)}</div>`;
+  const graficar = () => {
+    const ks = sel();
+    $('#tend').innerHTML = ks.length ? ks.map(k => {
+      const [, l, u] = params.find(([x]) => x === k);
+      const pts = conValores.filter(c => c.lab && c.lab[k] != null).map(c => ({ x: new Date(c.fecha + 'T00:00').getTime() / 864e5, y: c.lab[k], fecha: c.fecha, origen: c.origen })).sort((a, b) => a.x - b.x);
+      return graficoCrec(l, u, pts, { fechas: true });
+    }).join('') : '<p class="muted">Elegí qué valores graficar.</p>';
+  };
+  panel.querySelectorAll('.tend-k').forEach(ch => ch.onchange = () => {
+    TEND_SEL = [...panel.querySelectorAll('.tend-k:checked')].map(x => x.value); graficar();
+  });
+  if ($('#tend')) graficar();
+}
+
 // ============================================================ Seguimiento de crecimiento
-function graficoCrec(titulo, unidad, pts) {
+function graficoCrec(titulo, unidad, pts, o = {}) {
   if (!pts.length) return `<div class="crec-graf"><h3>${titulo}</h3><p class="muted">Sin datos cargados.</p></div>`;
   const W = 560, H = 210, ml = 44, mr = 14, mt = 12, mb = 32;
   const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-  let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x1 - x0 < 1) { x0 = Math.max(0, x0 - 0.5); x1 = x0 + 1; }
+  let x0 = Math.min(...xs), x1 = Math.max(...xs);
+  if (o.fechas) { if (x1 - x0 < 30) { x0 -= 15; x1 += 15; } } else if (x1 - x0 < 1) { x0 = Math.max(0, x0 - 0.5); x1 = x0 + 1; }
   let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = Math.max((y1 - y0) * 0.15, y1 * 0.05, 1); y0 = Math.max(0, y0 - pad); y1 = y1 + pad;
   const sx = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), sy = y => H - mb - (y - y0) / (y1 - y0) * (H - mt - mb);
   const paso = v => { const r = v / 4, p10 = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 5, 10].map(m => m * p10).find(m => m >= r) || r; };
   const py = paso(y1 - y0), ty = []; for (let v = Math.ceil(y0 / py) * py; v <= y1; v += py) ty.push(+v.toFixed(2));
-  const px = (x1 - x0) > 6 ? 2 : (x1 - x0) > 2.5 ? 1 : 0.5, tx = []; for (let v = Math.ceil(x0 / px) * px; v <= x1 + 1e-9; v += px) tx.push(+v.toFixed(2));
+  let tx = [];
+  if (o.fechas) tx = [0, 1, 2, 3].map(i => x0 + (x1 - x0) * i / 3);
+  else { const px = (x1 - x0) > 6 ? 2 : (x1 - x0) > 2.5 ? 1 : 0.5; for (let v = Math.ceil(x0 / px) * px; v <= x1 + 1e-9; v += px) tx.push(+v.toFixed(2)); }
+  const etX = v => { if (!o.fechas) return String(v).replace('.', ','); const d = new Date(v * 864e5); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getFullYear()).slice(2)}`; };
   const linea = pts.map((p, i) => `${i ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ');
   return `<div class="crec-graf"><h3>${titulo} <span class="unidad">${unidad}</span></h3>
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titulo} según la edad">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titulo} ${o.fechas ? 'a lo largo del tiempo' : 'según la edad'}">
       ${ty.map(v => `<line x1="${ml}" x2="${W - mr}" y1="${sy(v)}" y2="${sy(v)}" class="g-grid"/><text x="${ml - 6}" y="${sy(v) + 4}" text-anchor="end" class="g-txt">${String(v).replace('.', ',')}</text>`).join('')}
-      ${tx.map(v => `<text x="${sx(v)}" y="${H - mb + 18}" text-anchor="middle" class="g-txt">${String(v).replace('.', ',')}</text>`).join('')}
-      <text x="${W - mr}" y="${H - 2}" text-anchor="end" class="g-txt">edad (años)</text>
+      ${tx.map((v, i) => `<text x="${sx(v)}" y="${H - mb + 18}" text-anchor="${o.fechas ? (i === 0 ? 'start' : i === tx.length - 1 ? 'end' : 'middle') : 'middle'}" class="g-txt">${etX(v)}</text>`).join('')}
+      ${o.fechas ? '' : `<text x="${W - mr}" y="${H - 2}" text-anchor="end" class="g-txt">edad (años)</text>`}
       <path d="${linea}" class="g-linea"/>
-      ${pts.map(p => `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="4.5" class="g-punto ${p.origen === 'Provincia' ? 'g-prov' : ''}"><title>${fmt(p.fecha)} · ${edadTexto(p.x)}: ${String(p.y).replace('.', ',')} ${unidad}</title></circle>`).join('')}
+      ${pts.map(p => `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="4.5" class="g-punto ${p.origen === 'Provincia' ? 'g-prov' : ''}"><title>${fmt(p.fecha)}${o.fechas ? '' : ' · ' + edadTexto(p.x)}: ${String(p.y).replace('.', ',')} ${unidad}</title></circle>`).join('')}
     </svg></div>`;
 }
 const edadTexto = anios => { const m = Math.round(anios * 12); return m < 24 ? m + ' meses' : Math.floor(m / 12) + ' a ' + (m % 12 ? (m % 12) + ' m' : ''); };
@@ -599,55 +731,6 @@ function panelDocumentos(panel, p, docs, recargar) {
   });
 }
 
-// ============================================================ Especialidades en la ciudad de origen
-function panelEspecialidades(panel, p, lista, recargar) {
-  const filas = lista.map(x => `<tr>
-    <td><b>${esc(x.especialidad)}</b>${x.nota ? `<br><span class="muted">${esc(x.nota)}</span>` : ''}<br><span class="muted">Pedido el ${fmt(x.creado)}</span></td>
-    <td>${x.estado === 'Pendiente' ? '<span class="muted">Sin respuesta</span>' : x.estado === 'No disponible' ? '<span class="badge b-urgente">No hay</span>' : x.estado === 'Cancelado' ? '—' : '<span class="badge b-realizado">Sí hay</span>'}</td>
-    <td>${x.fecha_turno ? `<b class="nw">${fmt(x.fecha_turno)}</b>` : ''}${x.respuesta ? `<br>${esc(x.respuesta)}` : ''}</td>
-    <td>${badge(x.estado)}</td>
-    <td class="noprint"><div class="acciones">
-      ${x.estado === 'Pendiente' ? `<button class="btn chico verde" data-hay="${esc(x.id)}">Hay en la provincia</button><button class="btn chico peligro" data-nohay="${esc(x.id)}">No hay</button>` : ''}
-      ${x.estado === 'Disponible' ? `<button class="btn chico" data-hay="${esc(x.id)}">${x.fecha_turno ? 'Cambiar turno' : 'Cargar turno'}</button><button class="btn chico verde" data-esp="Realizado" data-id="${esc(x.id)}">Realizado</button>` : ''}
-      ${ME.esGarrahan && ['Pendiente', 'Disponible'].includes(x.estado) ? `<button class="btn chico sec" data-esp="Cancelado" data-id="${esc(x.id)}">Cancelar</button>` : ''}
-    </div></td></tr>`).join('');
-  panel.innerHTML = `${ME.esGarrahan ? '<div class="acciones"><button class="btn" id="esp-pedir">+ Pedir especialidades</button></div>' : ''}
-    <p class="muted mt">Especialidades que el paciente necesita en su ciudad de origen. El médico de la provincia indica si hay o no y, si hay, la fecha del turno.</p>
-    ${lista.length ? `<div class="tabla-scroll"><table class="stack"><thead><tr><th>Especialidad</th><th>¿Hay en la provincia?</th><th>Turno</th><th>Estado</th><th class="noprint"></th></tr></thead><tbody>${filas}</tbody></table></div>`
-      : '<div class="card muted">Todavía no se pidieron especialidades.</div>'}`;
-  const actualizar = async (idEsp, datos) => { try { await api('PUT', '/especialidades/' + idEsp, datos); cerrarModal(); toast('Actualizado'); recargar(); } catch (e) { alert(e.message); } };
-  panel.querySelectorAll('[data-nohay]').forEach(b => b.onclick = async () => {
-    if (await confirmar('¿Confirmás que esa especialidad no está disponible en la provincia?')) actualizar(b.dataset.nohay, { estado: 'No disponible' });
-  });
-  panel.querySelectorAll('[data-esp]').forEach(b => b.onclick = async () => {
-    if (b.dataset.esp === 'Cancelado' && !await confirmar('¿Cancelar este pedido?')) return;
-    actualizar(b.dataset.id, { estado: b.dataset.esp });
-  });
-  panel.querySelectorAll('[data-hay]').forEach(b => b.onclick = () => {
-    const x = lista.find(y => String(y.id) === b.dataset.hay);
-    modal(`<h2>${esc(x.especialidad)}: hay en la provincia</h2><p class="muted">Si ya tiene turno, cargá la fecha. Si no, dejala vacía y completala después.</p><form id="fm">
-      <div><label>Fecha del turno</label><input type="date" name="fecha_turno" value="${esc(x.fecha_turno || '')}"></div>
-      <div class="mt"><label>Dónde / observaciones</label><textarea name="respuesta" placeholder="Ej: Hospital de Niños, consultorio de odontología">${esc(x.respuesta || '')}</textarea></div>
-      <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
-    $('#fm').onsubmit = e => { e.preventDefault(); actualizar(x.id, { estado: 'Disponible', ...formData(e.target) }); };
-  });
-  if ($('#esp-pedir')) $('#esp-pedir').onclick = () => {
-    modal(`<h2>Pedir especialidades</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)} · ${esc(p.provincia)}</p><form id="fm">
-      <div class="checks">${ESPECIALIDADES.map((e, i) => `<label class="chk-linea"><input type="checkbox" name="esp" value="${esc(e)}"> ${esc(e)}</label>`).join('')}</div>
-      <div class="mt"><label>Otra</label><input name="otra" placeholder="Escribí otra especialidad"></div>
-      <div class="mt"><label>Comentario para el médico</label><textarea name="nota" placeholder="Ej: control odontológico previo a…"></textarea></div>
-      <div class="acciones mt"><button class="btn" type="submit">Pedir</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
-    $('#fm').onsubmit = async e => {
-      e.preventDefault();
-      const f = e.target, esp = [...f.querySelectorAll('[name=esp]:checked')].map(x => x.value);
-      if (f.elements.otra.value.trim()) esp.push(f.elements.otra.value.trim());
-      if (!esp.length) return mostrarError(f, new Error('Elegí al menos una especialidad'));
-      try { await api('POST', `/pacientes/${p.id}/especialidades`, { especialidades: esp, nota: f.elements.nota.value }); cerrarModal(); toast('Pedido enviado'); recargar(); }
-      catch (err) { mostrarError(f, err); }
-    };
-  };
-}
-
 function detalleControl(c) {
   let h = '';
   for (const [grupo, campos] of LAB) {
@@ -675,7 +758,12 @@ function tablaEvolucion(todos) {
     const usados = campos.filter(([k]) => cols.some(c => c.lab[k] != null));
     if (!usados.length) continue;
     filas += `<tr class="sec"><td colspan="${cols.length + 1}">${grupo}</td></tr>`;
-    filas += usados.map(([k, l, u]) => `<tr><td>${l} <span class="unidad">${u}</span></td>${cols.map(c => `<td>${c.lab[k] != null ? c.lab[k] : ''}</td>`).join('')}</tr>`).join('');
+    filas += usados.map(([k, l, u]) => `<tr><td>${l} <span class="unidad">${u}</span></td>${cols.map((c, i) => {
+      const v = c.lab[k]; if (v == null) return '<td></td>';
+      const ant = cols.slice(i + 1).find(x => x.lab[k] != null), pa = ant ? ant.lab[k] : null;
+      const fl = pa != null && pa !== 0 && Math.abs(v - pa) / Math.abs(pa) >= 0.1 ? (v > pa ? '<span class="flecha sube" title="Subió respecto del control anterior">↑</span>' : '<span class="flecha baja" title="Bajó respecto del control anterior">↓</span>') : '';
+      return `<td>${String(v).replace('.', ',')}${fl}</td>`;
+    }).join('')}</tr>`).join('');
   }
   const ecoUsados = ECO.filter(([k]) => cols.some(c => c.eco[k]));
   if (ecoUsados.length || cols.some(c => c.eco.bazo_cm != null)) {
@@ -686,7 +774,7 @@ function tablaEvolucion(todos) {
   return `${listaPdf}<div class="tabla-scroll"><table class="evol"><thead><tr><th>Parámetro</th>
     ${cols.map(c => `<th>${fmt(c.fecha)}<br><span class="badge ${claseBadge(c.origen)}">${c.origen === 'Garrahan' ? 'Garrahan' : esc(c.centro)}</span></th>`).join('')}
     </tr></thead><tbody>${filas}</tbody></table></div>
-    <p class="muted">Columnas ordenadas de la más reciente a la más antigua. Azul = control Garrahan · Verde = control provincial.</p>`;
+    <p class="muted">Columnas de la más reciente a la más antigua. Azul = Garrahan · Verde = provincia. ↑ ↓ = cambio de 10 % o más respecto del control anterior.</p>`;
 }
 
 // ============================================================ Dictado del laboratorio

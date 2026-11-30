@@ -108,6 +108,7 @@ const STORE = (() => {
   }
   // Si las vacunas hay que completarlas en origen, se pide turno en el vacunatorio (una sola vez mientras esté pendiente)
   async function pedirVacunatorio(pid, vacunas) {
+    return false;   // las especialidades se sacaron de la app
     if (vacunas !== 'Completar en ciudad de origen') return false;
     const ya = (await deUno('especialidades', 'patient_id', pid)).some(x => x.especialidad === 'Vacunatorio' && ['Pendiente', 'Disponible'].includes(x.estado));
     if (ya) return false;
@@ -400,7 +401,7 @@ const STORE = (() => {
 
 // Ruteo interno sin cambiar la dirección del artefacto
 const R = {
-  _h: '#/pacientes',
+  _h: '#/inicio',
   get hash() { return this._h; },
   set hash(v) { this._h = v; setTimeout(router, 0); },
   replace(v) { this._h = v; }

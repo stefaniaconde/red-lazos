@@ -604,6 +604,7 @@ app.put('/api/turnos/:id', async (req, res) => {
 // ---------------------------------------------------------------- Especialidades en la ciudad de origen
 // Si las vacunas hay que completarlas en origen, se pide turno en el vacunatorio (una sola vez mientras esté pendiente)
 async function pedirVacunatorio(pid, vacunas, uid) {
+  return false;   // las especialidades se sacaron de la app
   if (vacunas !== 'Completar en ciudad de origen') return false;
   if (await one("SELECT 1 x FROM especialidades WHERE patient_id=? AND especialidad='Vacunatorio' AND estado IN ('Pendiente','Disponible')", pid)) return false;
   await run("INSERT INTO especialidades (patient_id,especialidad,nota,solicitado_por) VALUES (?,'Vacunatorio','Completar esquema de vacunas',?)", pid, uid);

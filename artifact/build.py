@@ -18,7 +18,6 @@ app = app.replace("location.hash", "R.hash").replace("history.replaceState(null,
 rep("window.addEventListener('hashchange', router);", "")
 rep("    try { ME = await api('GET', '/me'); } catch (e) { return; }",
     "    try { ME = await api('GET', '/me'); } catch (e) { $('#app').innerHTML = `<div class=\"error\">${esc(e.message)}</div>`; return; }")
-rep("¿Eliminar este control? Quedará registrado en la auditoría.", "¿Eliminar este control? No se puede deshacer.")
 
 import base64
 logo = 'data:image/png;base64,' + base64.b64encode((root/'public/logo-munecos.png').read_bytes()).decode()
