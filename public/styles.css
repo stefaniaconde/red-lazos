@@ -172,3 +172,7 @@ label.btn { display: inline-block; margin: 0; color: #fff; }
   background: #fff4d6; border: 1px solid #ecd9a0; color: #5a4300; border-radius: 10px; padding: .8rem 1.1rem; }
 .alerta-resumen ul { margin: .35rem 0 0; padding-left: 1.1rem; }
 .card > .aviso, .card > .ok { margin-bottom: 0; }
+.notif { display: inline-block; min-width: 1.35rem; height: 1.35rem; line-height: 1.35rem; padding: 0 .35rem; margin-left: .4rem;
+  border-radius: 99px; background: #fff; color: var(--rojo); font-size: .78rem; font-weight: 700; text-align: center; }
+nav a.con-pedidos { background: var(--rojo); }
+nav a.con-pedidos:hover, nav a.con-pedidos.activo { background: #8f1d17; }

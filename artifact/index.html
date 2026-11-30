@@ -179,6 +179,10 @@ label.btn { display: inline-block; margin: 0; color: #fff; }
   background: #fff4d6; border: 1px solid #ecd9a0; color: #5a4300; border-radius: 10px; padding: .8rem 1.1rem; }
 .alerta-resumen ul { margin: .35rem 0 0; padding-left: 1.1rem; }
 .card > .aviso, .card > .ok { margin-bottom: 0; }
+.notif { display: inline-block; min-width: 1.35rem; height: 1.35rem; line-height: 1.35rem; padding: 0 .35rem; margin-left: .4rem;
+  border-radius: 99px; background: #fff; color: var(--rojo); font-size: .78rem; font-weight: 700; text-align: center; }
+nav a.con-pedidos { background: var(--rojo); }
+nav a.con-pedidos:hover, nav a.con-pedidos.activo { background: #8f1d17; }
 
 #b-print { display: none; }
 .pie { max-width: 1200px; margin: 0 auto; padding: 0 1.2rem 1.5rem; font-size: .82rem; color: var(--gris); }
@@ -638,11 +642,12 @@ function renderNav() {
   const h = R.hash;
   const link = (href, txt) => `<a href="${href}" class="${h.startsWith(href) ? 'activo' : ''}">${txt}</a>`;
   $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
-    (ME.esGarrahan ? link('#/resumenes', 'Subir resumen') + link('#/medicos', 'Médicos') : '') +
+    (ME.esGarrahan ? `<a href="#/resumenes" id="nav-res" class="${h.startsWith('#/resumenes') ? 'activo' : ''}">Subir resumen<span id="nav-res-n" class="notif hidden"></span></a>` + link('#/medicos', 'Médicos') : '') +
     (ME.rol === 'admin' && !ME.sinCuenta ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
     (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil') + `<button id="salir">Salir</button>`) +
     `<span class="usuario">${esc(ME.nombre)}${ME.esGarrahan ? '' : ' · ' + esc(ME.centro)}</span>`;
   if ($('#salir')) $('#salir').onclick = async () => { await api('POST', '/logout').catch(() => {}); ME = null; R.hash = '#/login'; };
+  actualizarAvisoResumenes();
   const banner = $('#banner');
   if (banner) {
     banner.innerHTML = !ME.sinCuenta ? '' : ME.simulando
@@ -662,6 +667,18 @@ function renderNav() {
     };
   }
 }
+
+// Aviso en "Subir resumen": rojo y con la cantidad de pedidos pendientes. Se actualiza al navegar y cada minuto.
+async function actualizarAvisoResumenes() {
+  if (!ME || !ME.esGarrahan) return;
+  try {
+    const n = (await api('GET', '/resumenes?estado=Pendiente')).length;
+    const a = $('#nav-res'), b = $('#nav-res-n'); if (!a || !b) return;
+    a.classList.toggle('con-pedidos', n > 0); b.classList.toggle('hidden', !n); b.textContent = n > 99 ? '99+' : n;
+    a.title = n ? `${n} ${n === 1 ? 'pedido' : 'pedidos'} de resumen pendientes` : '';
+  } catch (e) { /* sin conexión: se reintenta en el próximo ciclo */ }
+}
+setInterval(actualizarAvisoResumenes, 60000);
 
 const rutas = [
   [/^#\/login$/, vistaLogin],
@@ -895,7 +912,7 @@ async function vistaPaciente(id, tab) {
     if (a.type !== 'application/pdf' && !/\.pdf$/i.test(a.name)) return alert('Solo se aceptan archivos PDF.');
     if (a.size > 8 * 1024 * 1024) return alert('El archivo supera los 8 MB.');
     toast('Subiendo resumen…');
-    try { await subirDocumento(p.id, a); toast('Resumen subido'); vistaPaciente(id, 'documentos'); } catch (err) { alert(err.message); }
+    try { await subirDocumento(p.id, a); toast('Resumen subido'); await vistaPaciente(id, 'documentos'); actualizarAvisoResumenes(); } catch (err) { alert(err.message); }
   };
   if ($('#b-resumen')) $('#b-resumen').onclick = async () => {
     try {
@@ -997,7 +1014,7 @@ async function vistaResumenes() {
     if (a.type !== 'application/pdf' && !/\.pdf$/i.test(a.name)) return alert('Solo se aceptan archivos PDF.');
     if (a.size > 8 * 1024 * 1024) return alert('El archivo supera los 8 MB.');
     toast('Subiendo resumen…');
-    try { await subirDocumento(inp.dataset.pid, a); toast('Resumen enviado'); vistaResumenes(); } catch (e) { alert(e.message); }
+    try { await subirDocumento(inp.dataset.pid, a); toast('Resumen enviado'); await vistaResumenes(); actualizarAvisoResumenes(); } catch (e) { alert(e.message); }
   });
 }
 
