@@ -168,3 +168,7 @@ input.dictado { background: var(--verde-claro); border-color: var(--verde); }
 .g-punto.g-prov { fill: var(--verde); }
 .crec-ref { background: var(--azul-claro); border-radius: 8px; padding: .8rem 1rem; font-size: .92rem; }
 label.btn { display: inline-block; margin: 0; color: #fff; }
+.alerta-resumen { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: #fff4d6; border: 1px solid #ecd9a0; color: #5a4300; border-radius: 10px; padding: .8rem 1.1rem; }
+.alerta-resumen ul { margin: .35rem 0 0; padding-left: 1.1rem; }
+.card > .aviso, .card > .ok { margin-bottom: 0; }

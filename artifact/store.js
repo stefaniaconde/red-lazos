@@ -169,12 +169,13 @@ const STORE = (() => {
         await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
         return { ok: true, vacunatorio: await pedirVacunatorio(p.id, n.vacunas) };
       }
-      const [controles, intercurrencias, turnos, medicos, especialidades, documentos] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id), deUno('documentos', 'patient_id', p.id)]);
+      const [controles, intercurrencias, turnos, medicos, especialidades, documentos, resumenes] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id), deUno('documentos', 'patient_id', p.id), deUno('resumenes', 'patient_id', p.id)]);
       const ns = await nombres([...controles.map(c => c.cargado_por), ...intercurrencias.map(i => i.cargado_por), ...turnos.map(t => t.solicitado_por), ...turnos.map(t => t.gestionado_por)]);
       const nom = id => ns[id] || '';
       return {
         paciente: p,
         especialidades: especialidades.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')),
+        resumenes: resumenes.filter(r => !prov || r.solicitado_por === me.id || r.estado === 'Enviado').sort((a, b) => (b.creado || '').localeCompare(a.creado || '')),
         documentos: documentos.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')).map(d => Object.assign({}, d, { url: '/_blob/' + d.asset_id })),
         controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
         intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
@@ -189,6 +190,22 @@ const STORE = (() => {
       for (const e of esp) await nuevo('especialidades', { patient_id: p.id, especialidad: e, nota: txt(b.nota, 1000), estado: 'Pendiente',
         fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
       return { ok: true };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/resumen$/))) {
+      const p = await getP(m[1]);
+      const ya = (await deUno('resumenes', 'patient_id', p.id)).find(r => r.estado === 'Pendiente');
+      if (ya) return { ok: true, nuevo: false };
+      await nuevo('resumenes', { patient_id: p.id, estado: 'Pendiente', solicitado_por: me.id, medico_nombre: me.nombre, provincia: prov ? me.centro : '', creado: ahora(), atendido: null });
+      return { ok: true, nuevo: true };
+    }
+    if (path === '/resumenes') {
+      if (prov) err(403, 'Solo Lazos Garrahan');
+      const est = q.get('estado') || '';
+      const [rs, ps] = await Promise.all([lista('resumenes'), lista('pacientes')]);
+      const pm = Object.fromEntries(ps.map(p => [p.id, p]));
+      return rs.filter(r => pm[r.patient_id] && (!est || r.estado === est))
+        .map(r => Object.assign({}, r, { nombre: pm[r.patient_id].nombre, apellido: pm[r.patient_id].apellido, dni: pm[r.patient_id].dni }))
+        .sort((a, b) => (b.atendido || b.creado || '').localeCompare(a.atendido || a.creado || ''));
     }
     if ((m = path.match(/^\/documentos\/([\w-]+)$/)) && method === 'DELETE') {
       if (me.rol !== 'admin') err(403, 'Solo Lazos Garrahan borra documentos');
@@ -314,7 +331,10 @@ const STORE = (() => {
     if (!as) err(503, 'No se pueden subir archivos en esta vista.');
     let a;
     try { a = await as.upload(archivo); } catch (e) { err(500, 'No se pudo subir el archivo. Probá de nuevo.'); }
-    await nuevo('documentos', { patient_id: pid, nombre: txt(archivo.name, 200) || 'documento.pdf', tamano: a.sizeBytes || archivo.size, asset_id: a.id, subido_por: me.id, creado: ahora() });
+    const docId = await nuevo('documentos', { patient_id: pid, nombre: txt(archivo.name, 200) || 'documento.pdf', tamano: a.sizeBytes || archivo.size, asset_id: a.id, subido_por: me.id, creado: ahora() });
+    // los pedidos de resumen pendientes de este paciente quedan como enviados
+    for (const r of (await deUno('resumenes', 'patient_id', pid)).filter(r => r.estado === 'Pendiente'))
+      await guardar('resumenes', r.id, Object.assign(r, { estado: 'Enviado', atendido: ahora(), documento_id: docId }));
     return { ok: true };
   }
   return { handle, subirDocumento };

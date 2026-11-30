@@ -93,7 +93,7 @@ function renderNav() {
   const h = location.hash;
   const link = (href, txt) => `<a href="${href}" class="${h.startsWith(href) ? 'activo' : ''}">${txt}</a>`;
   $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
-    (ME.esGarrahan ? link('#/medicos', 'Médicos') : '') +
+    (ME.esGarrahan ? link('#/resumenes', 'Subir resumen') + link('#/medicos', 'Médicos') : '') +
     (ME.rol === 'admin' && !ME.sinCuenta ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
     (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil') + `<button id="salir">Salir</button>`) +
     `<span class="usuario">${esc(ME.nombre)}${ME.esGarrahan ? '' : ' · ' + esc(ME.centro)}</span>`;
@@ -123,6 +123,7 @@ const rutas = [
   [/^#\/registro$/, vistaRegistro],
   [/^#\/perfil$/, vistaPerfil],
   [/^#\/medicos$/, vistaMedicos],
+  [/^#\/resumenes$/, vistaResumenes],
   [/^#\/password$/, vistaPassword],
   [/^#\/pacientes$/, vistaPacientes],
   [/^#\/paciente\/nuevo$/, () => vistaFormPaciente(null)],
@@ -203,6 +204,7 @@ async function vistaPacientes() {
     <div class="fila"><div><h1>Pacientes trasplantados</h1>
       <div class="muted">${ME.esGarrahan ? 'Todos los pacientes de la red' : 'Pacientes con seguimiento en ' + esc(ME.centro)}</div></div>
       <a class="btn" href="#/paciente/nuevo">+ Cargar paciente</a></div>
+    <div id="alertas"></div>
     <div id="stats" class="stats mt"></div>
     <div class="card fila">
       <input id="q" placeholder="Buscar por apellido, nombre o DNI…" class="flex1">
@@ -227,6 +229,12 @@ async function vistaPacientes() {
       </tr>`).join('')}</tbody></table></div>`;
     document.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => location.hash = '#/paciente/' + tr.dataset.id);
   };
+  if (ME.esGarrahan) api('GET', '/resumenes?estado=Pendiente').then(rs => {
+    if (!rs.length) return;
+    $('#alertas').innerHTML = `<div class="alerta-resumen mt"><div><b>${rs.length} ${rs.length === 1 ? 'pedido' : 'pedidos'} de resumen del último control</b>
+      <ul>${rs.slice(0, 4).map(r => `<li>${esc(r.apellido)}, ${esc(r.nombre)} · DNI ${esc(r.dni)} — lo pidió ${esc(r.medico_nombre || 'un médico')}${r.provincia ? ' (' + esc(r.provincia) + ')' : ''} el ${fmt(r.creado)}</li>`).join('')}</ul>
+      ${rs.length > 4 ? `<span class="muted">y ${rs.length - 4} más</span>` : ''}</div><a class="btn" href="#/resumenes">Subir resumen</a></div>`;
+  }).catch(() => {});
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(cargar, 250); };
   await cargar();
 }
@@ -294,7 +302,8 @@ async function vistaFormPaciente(id) {
 // ============================================================ Ficha del paciente
 async function vistaPaciente(id, tab) {
   tab = tab || 'evolucion';
-  const { paciente: p, controles, turnos, especialidades = [], documentos = [] } = await api('GET', '/pacientes/' + id);
+  const { paciente: p, controles, turnos, especialidades = [], documentos = [], resumenes = [] } = await api('GET', '/pacientes/' + id);
+  const resPend = resumenes.find(r => r.estado === 'Pendiente'), resUlt = resumenes.find(r => r.estado === 'Enviado');
   const pend = turnos.filter(t => ['Solicitado', 'Confirmado'].includes(t.estado)).length;
   const pendEsp = especialidades.filter(x => ['Pendiente', 'Disponible'].includes(x.estado)).length;
   $('#app').innerHTML = `
@@ -302,13 +311,17 @@ async function vistaPaciente(id, tab) {
       <div class="fila"><div><h1>${esc(p.apellido)}, ${esc(p.nombre)}</h1>
         <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span> <span class="badge ${esPre(p) ? 'b-pre' : 'b-asignado'}">${esc(p.etapa || 'Post-trasplante')}</span></div>
         <div class="acciones">
+          ${ME.esGarrahan ? `
+          <label class="btn" for="res-archivo">+ Subir resumen PDF</label><input type="file" id="res-archivo" accept="application/pdf" class="hidden">
+          <button class="btn sec" id="b-turno">Solicitar turno</button>
+          <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>` : `
           <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
-          ${ME.esGarrahan ? '<button class="btn sec" id="b-turno">Solicitar turno</button>' : ''}
           <button class="btn sec" id="b-crec">Crecimiento</button>
-          ${!ME.esGarrahan ? `<a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, `Hola, necesito que me envíes el resumen del último control en Garrahan de ${p.apellido}, ${p.nombre}, DNI ${p.dni}.`))}">Pedir resumen del último control en Garrahan</a>` : ''}
-          <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>
-          <button class="btn sec" id="b-print">Imprimir</button>
+          <button class="btn verde" id="b-resumen">Pedir resumen del último control</button>
+          <button class="btn sec" id="b-biblio">Bibliografía Lazos</button>`}
         </div></div>
+      ${resPend ? `<div class="aviso">${ME.esGarrahan ? `<b>${esc(resPend.medico_nombre || 'El médico')}</b> pidió el resumen del último control el ${fmt(resPend.creado)}. Subilo con “+ Subir resumen PDF”.` : `Pediste el resumen del último control el ${fmt(resPend.creado)}. Lazos lo va a subir a “Documentos”.`}</div>`
+        : (!ME.esGarrahan && resUlt ? `<div class="ok">El resumen que pediste ya está en <a href="#/paciente/${id}/documentos">Documentos</a>.</div>` : '')}
       <div class="datos">
         <div><span>Fecha de nacimiento</span>${fmt(p.fecha_nac)}</div>
         <div><span>Fecha de trasplante</span>${esPre(p) ? 'Pre-trasplante (todavía no trasplantado)' : `${fmt(p.fecha_th)} (${edad(p.fecha_th)} post-TH; edad al TH ${edad(p.fecha_nac, p.fecha_th)})`}</div>
@@ -330,8 +343,25 @@ async function vistaPaciente(id, tab) {
     </div>
     <div id="panel"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => history.replaceState(null, '', '#/paciente/' + id + '/' + b.dataset.tab) || vistaPaciente(id, b.dataset.tab));
-  $('#b-print').onclick = () => window.print();
   if ($('#b-turno')) $('#b-turno').onclick = () => modalTurno(p);
+  if ($('#b-biblio')) $('#b-biblio').onclick = () => toast('Bibliografía Lazos: próximamente');
+  if ($('#res-archivo')) $('#res-archivo').onchange = async e => {
+    const a = e.target.files[0]; if (!a) return;
+    if (a.type !== 'application/pdf' && !/\.pdf$/i.test(a.name)) return alert('Solo se aceptan archivos PDF.');
+    if (a.size > 8 * 1024 * 1024) return alert('El archivo supera los 8 MB.');
+    toast('Subiendo resumen…');
+    try { await subirDocumento(p.id, a); toast('Resumen subido'); vistaPaciente(id, 'documentos'); } catch (err) { alert(err.message); }
+  };
+  if ($('#b-resumen')) $('#b-resumen').onclick = async () => {
+    try {
+      await api('POST', `/pacientes/${id}/resumen`, {});
+      await vistaPaciente(id, tab);
+      modal(`<h2>Resumen pedido</h2><p>Lazos Garrahan ya tiene el aviso. Cuando suba el resumen, lo vas a ver en la pestaña “Documentos” de este paciente.</p>
+        <p class="muted">Si querés, avisales también por WhatsApp.</p>
+        <div class="acciones mt"><a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, `Hola, necesito que me envíes el resumen del último control en Garrahan de ${p.apellido}, ${p.nombre}, DNI ${p.dni}.`))}">Avisar por WhatsApp</a>
+        <button class="btn sec" data-cerrar>Listo</button></div>`);
+    } catch (e) { alert(e.message); }
+  };
 
   const panel = $('#panel');
   if (tab === 'evolucion') panel.innerHTML = tablaEvolucion(controles);
@@ -349,7 +379,7 @@ async function vistaPaciente(id, tab) {
   if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'), turnos, p);
   if (tab === 'especialidades') panelEspecialidades(panel, p, especialidades, () => vistaPaciente(id, 'especialidades'));
   if (tab === 'documentos') panelDocumentos(panel, p, documentos, () => vistaPaciente(id, 'documentos'));
-  $('#b-crec').onclick = () => modalCrecimiento(p, controles);
+  if ($('#b-crec')) $('#b-crec').onclick = () => modalCrecimiento(p, controles);
   if (AVISO) {
     const c = AVISO; AVISO = null;
     modal(`<h2>Control guardado</h2><p>Avisale al equipo de Lazos que cargaste este control:</p>
@@ -400,6 +430,30 @@ function modalCrecimiento(p, controles) {
       <div class="acciones mt"><a class="btn chico sec" target="_blank" rel="noopener" href="https://www.sap.org.ar">Sociedad Argentina de Pediatría</a>
       <a class="btn chico sec" target="_blank" rel="noopener" href="https://www.garrahan.gov.ar/PDFS/crecimiento_y_desarrollo/manuallmsgrowth.pdf">Calculadora LMS del Garrahan (instructivo)</a></div></div>
     <div class="acciones mt"><button class="btn" data-cerrar>Cerrar</button></div>`);
+}
+
+// ============================================================ Subir resumen (pedidos de los médicos)
+async function vistaResumenes() {
+  const rs = await api('GET', '/resumenes');
+  const pend = rs.filter(r => r.estado === 'Pendiente'), env = rs.filter(r => r.estado === 'Enviado').slice(0, 30);
+  $('#app').innerHTML = `<h1>Subir resumen</h1><p class="muted">Pedidos de resumen del último control que hicieron los médicos referentes. Al subir el PDF, el pedido queda como enviado y el médico lo ve en “Documentos”.</p>
+    <h2>Pendientes (${pend.length})</h2>
+    ${pend.length ? `<div class="tabla-scroll"><table class="stack"><thead><tr><th>Paciente</th><th>Pedido por</th><th>Fecha del pedido</th><th></th></tr></thead><tbody>
+      ${pend.map(r => `<tr><td><a href="#/paciente/${esc(r.patient_id)}"><b>${esc(r.apellido)}, ${esc(r.nombre)}</b></a><br><span class="muted">DNI ${esc(r.dni)}</span></td>
+        <td>${esc(r.medico_nombre || '—')}<br><span class="muted">${esc(r.provincia || '')}</span></td><td>${fmt(r.creado)}</td>
+        <td><label class="btn chico" for="up-${esc(r.id)}">Subir PDF</label><input type="file" id="up-${esc(r.id)}" data-pid="${esc(r.patient_id)}" accept="application/pdf" class="hidden subir-res"></td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="card muted">No hay pedidos pendientes.</div>'}
+    <h2>Enviados</h2>
+    ${env.length ? `<div class="tabla-scroll"><table class="stack"><thead><tr><th>Paciente</th><th>Pedido por</th><th>Pedido</th><th>Enviado</th></tr></thead><tbody>
+      ${env.map(r => `<tr><td><a href="#/paciente/${esc(r.patient_id)}/documentos">${esc(r.apellido)}, ${esc(r.nombre)}</a></td><td>${esc(r.medico_nombre || '—')}</td><td>${fmt(r.creado)}</td><td>${fmt(r.atendido)}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="card muted">Todavía no se enviaron resúmenes.</div>'}`;
+  document.querySelectorAll('.subir-res').forEach(inp => inp.onchange = async () => {
+    const a = inp.files[0]; if (!a) return;
+    if (a.type !== 'application/pdf' && !/\.pdf$/i.test(a.name)) return alert('Solo se aceptan archivos PDF.');
+    if (a.size > 8 * 1024 * 1024) return alert('El archivo supera los 8 MB.');
+    toast('Subiendo resumen…');
+    try { await subirDocumento(inp.dataset.pid, a); toast('Resumen enviado'); vistaResumenes(); } catch (e) { alert(e.message); }
+  });
 }
 
 // ============================================================ Documentos (PDF que sube Lazos Garrahan)

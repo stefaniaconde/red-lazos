@@ -91,6 +91,11 @@ ALTER TABLE patients ADD COLUMN IF NOT EXISTS vacunas TEXT;
 ALTER TABLE patients ALTER COLUMN fecha_th DROP NOT NULL;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS sexo TEXT;
 ALTER TABLE turnos ADD COLUMN IF NOT EXISTS obs_medico TEXT;
+CREATE TABLE IF NOT EXISTS resumenes (
+  id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  estado TEXT NOT NULL DEFAULT 'Pendiente', solicitado_por INTEGER REFERENCES users(id),
+  documento_id INTEGER, creado TEXT NOT NULL DEFAULT (${NOW}), atendido TEXT
+);
 CREATE TABLE IF NOT EXISTS documentos (
   id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   nombre TEXT NOT NULL, tamano INTEGER NOT NULL, datos BYTEA NOT NULL,
@@ -425,8 +430,10 @@ app.get('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const turnos = await all(`${TURNOS_SQL} WHERE t.patient_id=? AND (?::int=0 OR t.medico_id=?) ORDER BY t.creado DESC`, pid, req.esGarrahan ? 0 : 1, req.user.id);
   const especialidades = await all('SELECT * FROM especialidades WHERE patient_id=? ORDER BY creado DESC, id DESC', pid);
   const documentos = (await all('SELECT id,nombre,tamano,creado FROM documentos WHERE patient_id=? ORDER BY id DESC', pid)).map(d => ({ ...d, url: '/api/documentos/' + d.id }));
+  const resumenes = await all(`SELECT r.*, u.nombre || ' ' || u.apellido medico_nombre FROM resumenes r LEFT JOIN users u ON u.id=r.solicitado_por
+    WHERE r.patient_id=? AND (?::int=0 OR r.solicitado_por=? OR r.estado='Enviado') ORDER BY r.id DESC`, pid, req.esGarrahan ? 0 : 1, req.user.id);
   await audit(req, 'ver_paciente', 'id=' + pid);
-  res.json({ paciente: req.paciente, controles, intercurrencias, turnos, especialidades, documentos });
+  res.json({ paciente: req.paciente, controles, intercurrencias, turnos, especialidades, documentos, resumenes });
 });
 app.put('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const [err, p] = validarPaciente(req.body, req.user, req.esGarrahan);
@@ -596,8 +603,23 @@ app.post('/api/pacientes/:pid/documentos', express.raw({ type: 'application/pdf'
   let nombre = 'documento.pdf';
   try { nombre = txt(decodeURIComponent(req.get('X-Nombre') || ''), 200) || nombre; } catch (e) { /* nombre por defecto */ }
   const r = await run('INSERT INTO documentos (patient_id,nombre,tamano,datos,subido_por) VALUES (?,?,?,?,?) RETURNING id', req.paciente.id, nombre, datos.length, datos, req.user.id);
+  // los pedidos de resumen pendientes de este paciente quedan como enviados
+  await run(`UPDATE resumenes SET estado='Enviado', atendido=${NOW}, documento_id=? WHERE patient_id=? AND estado='Pendiente'`, r.rows[0].id, req.paciente.id);
   await audit(req, 'subir_documento', `paciente=${req.paciente.id} ${nombre}`);
   res.json({ ok: true, id: r.rows[0].id });
+});
+// Pedido de resumen del último control (lo hace el médico referente; le aparece a Lazos como alerta)
+app.post('/api/pacientes/:pid/resumen', cargarPaciente, async (req, res) => {
+  if (await one("SELECT 1 x FROM resumenes WHERE patient_id=? AND estado='Pendiente'", req.paciente.id)) return res.json({ ok: true, nuevo: false });
+  await run('INSERT INTO resumenes (patient_id,solicitado_por) VALUES (?,?)', req.paciente.id, req.user.id);
+  await audit(req, 'pedir_resumen', 'paciente=' + req.paciente.id);
+  res.json({ ok: true, nuevo: true });
+});
+app.get('/api/resumenes', soloAdmin, async (req, res) => {
+  const est = txt(req.query.estado, 20);
+  res.json(await all(`SELECT r.*, p.nombre, p.apellido, p.dni, u.nombre || ' ' || u.apellido medico_nombre, u.centro provincia
+    FROM resumenes r JOIN patients p ON p.id=r.patient_id LEFT JOIN users u ON u.id=r.solicitado_por
+    WHERE (?='' OR r.estado=?) ORDER BY COALESCE(r.atendido, r.creado) DESC LIMIT 300`, est, est));
 });
 async function cargarDocumento(req, res, next) {
   const d = await one('SELECT id,patient_id,nombre FROM documentos WHERE id=?', Number(req.params.id) || 0);
