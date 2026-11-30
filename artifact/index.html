@@ -226,6 +226,12 @@ nav a.con-pedidos:hover, nav a.con-pedidos.activo { background: #8f1d17; }
 .alerta-colon { background: var(--rojo-claro); color: var(--rojo); border: 1px solid #f1b8b3; border-radius: 8px; padding: .6rem .9rem; margin: .7rem 0 0; }
 .colon-caja { background: #fff7f6; border: 1px solid #f3d2cf; border-radius: 8px; padding: .7rem .9rem; }
 #modal pre { white-space: pre-wrap; font-family: inherit; margin: .3rem 0 0; }
+.ag-ir { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin-left: auto; }
+.ag-ir select { width: auto; }
+.ag-ir #ag-anio { width: 6.2rem; }
+.ag-fecha { display: flex; align-items: center; gap: .35rem; margin: 0; color: var(--gris); font-size: .85rem; }
+.ag-fecha input { width: auto; }
+@media (max-width: 700px) { .ag-ir { margin-left: 0; width: 100%; } }
 
 #b-print { display: none; }
 .pie { max-width: 1200px; margin: 0 auto; padding: 0 1.2rem 1.5rem; font-size: .82rem; color: var(--gris); }
@@ -1568,6 +1574,11 @@ async function vistaAgendaTurnos() {
       <button class="btn sec ag-flecha" id="ag-ant" aria-label="Semana anterior">‹</button>
       <button class="btn sec ag-flecha" id="ag-sig" aria-label="Semana siguiente">›</button>
       <h2>${mesTxt}</h2>
+      <div class="ag-ir">
+        <select id="ag-mes" aria-label="Mes">${MESES.map((m, i) => `<option value="${i}" ${i === dias[2].getMonth() ? 'selected' : ''}>${m[0].toUpperCase() + m.slice(1)}</option>`).join('')}</select>
+        <input id="ag-anio" type="number" inputmode="numeric" min="1900" max="2999" value="${dias[2].getFullYear()}" aria-label="Año">
+        <label class="ag-fecha">Ir a fecha <input id="ag-fecha" type="date" value="${iso(dias[0])}"></label>
+      </div>
     </div>
     <div class="agenda-cuerpo">
       <div class="agenda-scroll"><div class="cal" data-css="--alto:${ALTO}px;--filas:${filas}">
@@ -1590,6 +1601,18 @@ async function vistaAgendaTurnos() {
     </div>`;
   document.querySelectorAll('[data-css]').forEach(el => { el.style.cssText = el.dataset.css; });   // por la política de seguridad, los estilos se aplican desde el código
   $('#ag-hoy').onclick = () => { AGENDA_LUNES = lunesDe(new Date()); recargar(); };
+  // Agenda perpetua: cualquier mes de cualquier año. Va a la primera semana hábil del mes elegido.
+  const irAMes = () => {
+    const a = parseInt($('#ag-anio').value, 10), m = +$('#ag-mes').value;
+    if (!(a >= 1900 && a <= 2999)) return;
+    const d1 = new Date(a, m, 1), w = d1.getDay();
+    if (w === 6) d1.setDate(3); else if (w === 0) d1.setDate(2);   // si el 1 cae fin de semana, la semana siguiente
+    AGENDA_LUNES = lunesDe(d1); recargar();
+  };
+  $('#ag-mes').onchange = irAMes;
+  $('#ag-anio').onchange = irAMes;
+  $('#ag-anio').onkeydown = e => { if (e.key === 'Enter') irAMes(); };
+  $('#ag-fecha').onchange = e => { if (!e.target.value) return; const d = new Date(e.target.value + 'T00:00'); const w = d.getDay(); if (w === 6) d.setDate(d.getDate() + 2); else if (w === 0) d.setDate(d.getDate() + 1); AGENDA_LUNES = lunesDe(d); recargar(); };
   $('#ag-ant').onclick = () => { AGENDA_LUNES = sumarDias(AGENDA_LUNES, -7); recargar(); };
   $('#ag-sig').onclick = () => { AGENDA_LUNES = sumarDias(AGENDA_LUNES, 7); recargar(); };
   $('#ag-lista').onclick = () => { TURNOS_MODO = 'lista'; vistaTurnos(); };
