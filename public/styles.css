@@ -150,3 +150,21 @@ body.portada .login .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); 
 .b-nodisponible { background: var(--rojo-claro); color: var(--rojo); }
 .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: .45rem .8rem; }
 .datos div span.badge { display: inline-block; }
+.dictar { background: #f2f7fc; border-color: #c9dcee; }
+.dictar textarea { min-height: 90px; font-size: 16px; }
+input.dictado { background: var(--verde-claro); border-color: var(--verde); }
+.dos-botones { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .8rem; }
+.dos-botones .btn { padding: 1.1rem .8rem; font-size: 1.02rem; }
+.btn.naranja { background: var(--naranja); }
+.btn.naranja:hover { background: #8f4700; }
+.modal-box.ancho { max-width: 900px; }
+.crec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 1rem; }
+.crec-graf h3 { margin: .2rem 0 .3rem; }
+.crec-graf svg { width: 100%; height: auto; display: block; }
+.g-grid { stroke: #e3e8ec; stroke-width: 1; }
+.g-txt { font-size: 12px; fill: var(--gris); }
+.g-linea { fill: none; stroke: var(--azul); stroke-width: 2; }
+.g-punto { fill: var(--azul); stroke: #fff; stroke-width: 2; }
+.g-punto.g-prov { fill: var(--verde); }
+.crec-ref { background: var(--azul-claro); border-radius: 8px; padding: .8rem 1rem; font-size: .92rem; }
+label.btn { display: inline-block; margin: 0; color: #fff; }

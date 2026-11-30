@@ -32,8 +32,8 @@ const JURISDICCIONES = [
 const GARRAHAN = 'Hospital Garrahan';
 const ROLES = ['admin', 'provincial'];  // admin = Lazos Garrahan (coordinación, un solo usuario)
 const COBERTURAS = ['Pública', 'Privada'];
-const TIPOS_TURNO = ['Seguimiento', 'Control por intercurrencia'];
-const DROGAS_IS = ['Tacrolimus', 'Ciclosporina', 'Micofenolato', 'Everolimus', 'Sirolimus', 'Meprednisona / Prednisona', 'Otro'];
+const TIPOS_TURNO = ['Nuevo control', 'Control por intercurrencia'];
+const DROGAS_IS = ['Tacrolimus', 'Micofenolato', 'Sirolimus', 'Meprednisona / Prednisona', 'Otro'];
 const TIPOS_INTERCURRENCIA = ['Infección', 'Rechazo (sospecha/confirmado)', 'Complicación biliar', 'Complicación vascular', 'Alteración de laboratorio', 'Toxicidad por IS', 'Internación', 'Otro'];
 const ESTADOS_TURNO = ['Solicitado', 'Confirmado', 'Realizado', 'Cancelado'];
 
@@ -89,6 +89,13 @@ ALTER TABLE patients ADD COLUMN IF NOT EXISTS medicacion_base TEXT;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS complicaciones TEXT;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS vacunas TEXT;
 ALTER TABLE patients ALTER COLUMN fecha_th DROP NOT NULL;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS sexo TEXT;
+ALTER TABLE turnos ADD COLUMN IF NOT EXISTS obs_medico TEXT;
+CREATE TABLE IF NOT EXISTS documentos (
+  id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  nombre TEXT NOT NULL, tamano INTEGER NOT NULL, datos BYTEA NOT NULL,
+  subido_por INTEGER REFERENCES users(id), creado TEXT NOT NULL DEFAULT (${NOW})
+);
 CREATE TABLE IF NOT EXISTS especialidades (
   id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   especialidad TEXT NOT NULL, nota TEXT, estado TEXT NOT NULL DEFAULT 'Pendiente', fecha_turno TEXT, respuesta TEXT,
@@ -214,7 +221,7 @@ const num = v => (v === '' || v == null ? null : (isFinite(Number(String(v).repl
 const hoy = () => new Date().toISOString().slice(0, 10);
 const esDuplicado = e => e && e.code === '23505';
 
-const LAB_CAMPOS = ['peso', 'talla', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas',
+const LAB_CAMPOS = ['peso', 'talla', 'pc', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas',
   'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
 const ECO_CAMPOS = ['arteria_hepatica', 'vena_porta', 'vsh', 'via_biliar', 'liquido_libre', 'bazo'];
 const ECO_VALORES = ['Normal', 'Anormal'];
@@ -231,6 +238,7 @@ function validarPaciente(b, user, esG) {
     fecha_nac: txt(b.fecha_nac, 10), etapa: b.etapa === 'Pre-trasplante' ? 'Pre-trasplante' : 'Post-trasplante',
     fecha_th: b.etapa === 'Pre-trasplante' ? null : txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
     medicacion_base: txt(b.medicacion_base, 2000), complicaciones: txt(b.complicaciones, 2000),
+    sexo: ['Femenino', 'Masculino'].includes(b.sexo) ? b.sexo : '',
     vacunas: ['Completo', 'Completar en ciudad de origen'].includes(b.vacunas) ? b.vacunas : '',
     provincia: esG ? txt(b.provincia, 50) : user.centro, medico_referente: txt(b.medico_referente, 200),
     contacto: txt(b.contacto, 300), inmunosupresion: JSON.stringify(limpiarIS(b.inmunosupresion))
@@ -398,9 +406,9 @@ app.post('/api/pacientes', async (req, res) => {
   if (err) return res.status(400).json({ error: err });
   let r;
   try {
-    r = await run(`INSERT INTO patients (nombre,apellido,dni,fecha_nac,fecha_th,etapa,diagnostico,provincia,medico_referente,contacto,inmunosupresion,medicacion_base,complicaciones,vacunas,creado_por)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
-      p.medicacion_base, p.complicaciones, p.vacunas, req.user.id);
+    r = await run(`INSERT INTO patients (nombre,apellido,dni,fecha_nac,fecha_th,etapa,diagnostico,provincia,medico_referente,contacto,inmunosupresion,medicacion_base,complicaciones,vacunas,sexo,creado_por)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
+      p.medicacion_base, p.complicaciones, p.vacunas, p.sexo, req.user.id);
   } catch (e) {
     if (esDuplicado(e)) return res.status(400).json({ error: 'Ya existe un paciente con ese DNI' });
     throw e;
@@ -416,17 +424,18 @@ app.get('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const intercurrencias = await all('SELECT i.*, u.nombre cargado_por_nombre FROM intercurrencias i LEFT JOIN users u ON u.id=i.cargado_por WHERE patient_id=? ORDER BY fecha DESC, i.id DESC', pid);
   const turnos = await all(`${TURNOS_SQL} WHERE t.patient_id=? AND (?::int=0 OR t.medico_id=?) ORDER BY t.creado DESC`, pid, req.esGarrahan ? 0 : 1, req.user.id);
   const especialidades = await all('SELECT * FROM especialidades WHERE patient_id=? ORDER BY creado DESC, id DESC', pid);
+  const documentos = (await all('SELECT id,nombre,tamano,creado FROM documentos WHERE patient_id=? ORDER BY id DESC', pid)).map(d => ({ ...d, url: '/api/documentos/' + d.id }));
   await audit(req, 'ver_paciente', 'id=' + pid);
-  res.json({ paciente: req.paciente, controles, intercurrencias, turnos, especialidades });
+  res.json({ paciente: req.paciente, controles, intercurrencias, turnos, especialidades, documentos });
 });
 app.put('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const [err, p] = validarPaciente(req.body, req.user, req.esGarrahan);
   if (err) return res.status(400).json({ error: err });
   try {
     await run(`UPDATE patients SET nombre=?,apellido=?,dni=?,fecha_nac=?,fecha_th=?,etapa=?,diagnostico=?,provincia=?,medico_referente=?,contacto=?,inmunosupresion=?,
-      medicacion_base=?,complicaciones=?,vacunas=?,actualizado=${NOW} WHERE id=?`,
+      medicacion_base=?,complicaciones=?,vacunas=?,sexo=?,actualizado=${NOW} WHERE id=?`,
       p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
-      p.medicacion_base, p.complicaciones, p.vacunas, req.paciente.id);
+      p.medicacion_base, p.complicaciones, p.vacunas, p.sexo, req.paciente.id);
   } catch (e) {
     if (esDuplicado(e)) return res.status(400).json({ error: 'Ya existe un paciente con ese DNI' });
     throw e;
@@ -507,8 +516,10 @@ app.post('/api/pacientes/:pid/turnos', cargarPaciente, async (req, res) => {
   const b = req.body;
   if (!JURISDICCIONES.includes(b.provincia)) return res.status(400).json({ error: 'Elegí la provincia' });
   if (!TIPOS_TURNO.includes(b.tipo)) return res.status(400).json({ error: 'Elegí para qué es el turno' });
-  if (!txt(b.pedido)) return res.status(400).json({ error: 'Indicá qué le pedimos' });
-  if (!txt(b.fecha_aprox)) return res.status(400).json({ error: 'Indicá la fecha aproximada' });
+  const inter = b.tipo === 'Control por intercurrencia';
+  if (!inter && !txt(b.pedido)) return res.status(400).json({ error: 'Indicá qué le pedimos' });
+  if (!inter && !txt(b.fecha_aprox)) return res.status(400).json({ error: 'Indicá la fecha aproximada' });
+  if (inter && !txt(b.observaciones)) return res.status(400).json({ error: 'Escribí las observaciones para el médico' });
   const m = await one("SELECT id,nombre,apellido,wa FROM users WHERE id=? AND rol='provincial' AND activo=1 AND aprobado=1 AND centro=?", Number(b.medico_id) || 0, b.provincia);
   if (!m) return res.status(400).json({ error: 'Elegí un médico registrado de esa provincia' });
   const r = await run(`INSERT INTO turnos (patient_id,provincia,medico_id,tipo,pedido,observaciones,fecha_aprox,motivo,solicitado_por)
@@ -532,8 +543,8 @@ app.put('/api/turnos/:id', async (req, res) => {
     if (!fechaOk(b.fecha_turno)) return res.status(400).json({ error: 'Indicá la fecha del turno' });
     if (!/^\d{2}:\d{2}$/.test(b.hora || '')) return res.status(400).json({ error: 'Indicá la hora' });
     if (!txt(b.lugar)) return res.status(400).json({ error: 'Indicá el lugar de encuentro' });
-    await run(`UPDATE turnos SET estado='Confirmado', fecha_turno=?, hora=?, lugar=?, indicaciones=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`,
-      b.fecha_turno, b.hora, txt(b.lugar, 300), txt(b.indicaciones, 2000), req.user.id, t.id);
+    await run(`UPDATE turnos SET estado='Confirmado', fecha_turno=?, hora=?, lugar=?, indicaciones=?, obs_medico=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`,
+      b.fecha_turno, b.hora, txt(b.lugar, 300), txt(b.indicaciones, 2000), txt(b.obs_medico, 2000), req.user.id, t.id);
   } else {
     await run(`UPDATE turnos SET estado=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`, estado, req.user.id, t.id);
   }
@@ -575,6 +586,37 @@ app.put('/api/especialidades/:id', async (req, res, next) => {
     await audit(req, 'especialidad_' + b.estado.toLowerCase().replace(' ', '_'), `id=${x.id} ${x.especialidad}`);
     res.json({ ok: true });
   });
+});
+
+// ---------------------------------------------------------------- Documentos PDF (solo Lazos Garrahan sube y borra)
+app.post('/api/pacientes/:pid/documentos', express.raw({ type: 'application/pdf', limit: '8mb' }), cargarPaciente, async (req, res) => {
+  if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Solo Lazos Garrahan sube documentos' });
+  const datos = req.body;
+  if (!Buffer.isBuffer(datos) || datos.length < 5 || datos.subarray(0, 5).toString() !== '%PDF-') return res.status(400).json({ error: 'El archivo no es un PDF válido' });
+  let nombre = 'documento.pdf';
+  try { nombre = txt(decodeURIComponent(req.get('X-Nombre') || ''), 200) || nombre; } catch (e) { /* nombre por defecto */ }
+  const r = await run('INSERT INTO documentos (patient_id,nombre,tamano,datos,subido_por) VALUES (?,?,?,?,?) RETURNING id', req.paciente.id, nombre, datos.length, datos, req.user.id);
+  await audit(req, 'subir_documento', `paciente=${req.paciente.id} ${nombre}`);
+  res.json({ ok: true, id: r.rows[0].id });
+});
+async function cargarDocumento(req, res, next) {
+  const d = await one('SELECT id,patient_id,nombre FROM documentos WHERE id=?', Number(req.params.id) || 0);
+  if (!d) return res.status(404).json({ error: 'Documento no encontrado' });
+  req.params.pid = String(d.patient_id); req.documento = d;
+  return cargarPaciente(req, res, next);   // mismo acceso que la ficha del paciente
+}
+app.get('/api/documentos/:id', cargarDocumento, async (req, res) => {
+  const d = await one('SELECT datos FROM documentos WHERE id=?', req.documento.id);
+  await audit(req, 'ver_documento', `id=${req.documento.id}`);
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${req.documento.nombre.replace(/[^\w.\- ]/g, '_')}"`,
+    'Content-Security-Policy': "default-src 'none'; plugin-types application/pdf", 'X-Frame-Options': 'SAMEORIGIN' });
+  res.send(d.datos);
+});
+app.delete('/api/documentos/:id', cargarDocumento, async (req, res) => {
+  if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Solo Lazos Garrahan borra documentos' });
+  await run('DELETE FROM documentos WHERE id=?', req.documento.id);
+  await audit(req, 'borrar_documento', `id=${req.documento.id} ${req.documento.nombre}`);
+  res.json({ ok: true });
 });
 
 // ---------------------------------------------------------------- Inicio

@@ -3,11 +3,11 @@ const STORE = (() => {
   const CAT = {
     JURISDICCIONES: ['Buenos Aires', 'CABA', 'Catamarca', 'Chaco', 'Chubut', 'Córdoba', 'Corrientes', 'Entre Ríos', 'Formosa', 'Jujuy', 'La Pampa', 'La Rioja', 'Mendoza', 'Misiones', 'Neuquén', 'Río Negro', 'Salta', 'San Juan', 'San Luis', 'Santa Cruz', 'Santa Fe', 'Santiago del Estero', 'Tierra del Fuego', 'Tucumán', 'Paraguay'],
     GARRAHAN: 'Hospital Garrahan', ROLES: ['admin', 'garrahan', 'provincial'],
-    DROGAS_IS: ['Tacrolimus', 'Ciclosporina', 'Micofenolato', 'Everolimus', 'Sirolimus', 'Meprednisona / Prednisona', 'Otro'],
+    DROGAS_IS: ['Tacrolimus', 'Micofenolato', 'Sirolimus', 'Meprednisona / Prednisona', 'Otro'],
     TIPOS_INTERCURRENCIA: ['Infección', 'Rechazo (sospecha/confirmado)', 'Complicación biliar', 'Complicación vascular', 'Alteración de laboratorio', 'Toxicidad por IS', 'Internación', 'Otro'],
     ESTADOS_TURNO: ['Solicitado', 'Confirmado', 'Realizado', 'Cancelado']
   };
-  const LAB_CAMPOS = ['peso', 'talla', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas', 'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
+  const LAB_CAMPOS = ['peso', 'talla', 'pc', 'bt', 'bd', 'got', 'gpt', 'fal', 'ggt', 'rin', 'albumina', 'hb', 'hto', 'gb', 'neutrofilos', 'linfocitos', 'plaquetas', 'urea', 'creatinina', 'na', 'k', 'cl', 'ca', 'mg', 'p', 'ph', 'hco3', 'tacrolimus', 'ciclosporina', 'everolimus', 'sirolimus'];
   const ECO_CAMPOS = ['arteria_hepatica', 'vena_porta', 'vsh', 'via_biliar', 'liquido_libre', 'bazo'];
 
   let db = null, user = null, me = null, yo = null, listo = null;
@@ -71,6 +71,7 @@ const STORE = (() => {
       fecha_nac: txt(b.fecha_nac, 10), etapa: b.etapa === 'Pre-trasplante' ? 'Pre-trasplante' : 'Post-trasplante',
       fecha_th: b.etapa === 'Pre-trasplante' ? '' : txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
       medicacion_base: txt(b.medicacion_base, 2000), complicaciones: txt(b.complicaciones, 2000),
+      sexo: ['Femenino', 'Masculino'].includes(b.sexo) ? b.sexo : '',
       vacunas: ['Completo', 'Completar en ciudad de origen'].includes(b.vacunas) ? b.vacunas : '',
       provincia: txt(b.provincia, 50), medico_referente: txt(b.medico_referente, 200), contacto: txt(b.contacto, 300),
       inmunosupresion: (Array.isArray(b.inmunosupresion) ? b.inmunosupresion : []).filter(x => x && CAT.DROGAS_IS.includes(x.droga)).slice(0, 10)
@@ -168,12 +169,13 @@ const STORE = (() => {
         await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
         return { ok: true, vacunatorio: await pedirVacunatorio(p.id, n.vacunas) };
       }
-      const [controles, intercurrencias, turnos, medicos, especialidades] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id)]);
+      const [controles, intercurrencias, turnos, medicos, especialidades, documentos] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id), deUno('documentos', 'patient_id', p.id)]);
       const ns = await nombres([...controles.map(c => c.cargado_por), ...intercurrencias.map(i => i.cargado_por), ...turnos.map(t => t.solicitado_por), ...turnos.map(t => t.gestionado_por)]);
       const nom = id => ns[id] || '';
       return {
         paciente: p,
         especialidades: especialidades.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')),
+        documentos: documentos.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')).map(d => Object.assign({}, d, { url: '/_blob/' + d.asset_id })),
         controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
         intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
         turnos: turnos.filter(t => !prov || t.medico_id === me.medico_id).sort((a, b) => b.creado.localeCompare(a.creado)).map(t => conMedico(Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni }), medicos))
@@ -186,6 +188,13 @@ const STORE = (() => {
       if (!esp.length) err(400, 'Elegí al menos una especialidad');
       for (const e of esp) await nuevo('especialidades', { patient_id: p.id, especialidad: e, nota: txt(b.nota, 1000), estado: 'Pendiente',
         fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
+      return { ok: true };
+    }
+    if ((m = path.match(/^\/documentos\/([\w-]+)$/)) && method === 'DELETE') {
+      if (me.rol !== 'admin') err(403, 'Solo Lazos Garrahan borra documentos');
+      const d = await leer('documentos', m[1]); if (!d) err(404, 'Documento no encontrado');
+      try { const as = await claude.use('assets'); if (as) await as.delete(d.asset_id); } catch (e) { /* ya no estaba */ }
+      await borrar('documentos', d.id);
       return { ok: true };
     }
     if ((m = path.match(/^\/especialidades\/([\w-]+)$/))) {
@@ -237,8 +246,10 @@ const STORE = (() => {
       if (prov) err(403, 'Los turnos los pide Lazos Garrahan');
       const p = await getP(m[1]);
       if (!CAT.JURISDICCIONES.includes(b.provincia)) err(400, 'Elegí la provincia');
-      if (!['Seguimiento', 'Control por intercurrencia'].includes(b.tipo)) err(400, 'Elegí para qué es el turno');
-      if (!txt(b.pedido)) err(400, 'Indicá qué le pedimos');
+      if (!['Nuevo control', 'Control por intercurrencia'].includes(b.tipo)) err(400, 'Elegí para qué es el turno');
+      const inter = b.tipo === 'Control por intercurrencia';
+      if (!inter && !txt(b.pedido)) err(400, 'Indicá qué le pedimos');
+      if (inter && !txt(b.observaciones)) err(400, 'Escribí las observaciones para el médico');
       let medico;
       if (b.medico_nuevo) {
         const n = b.medico_nuevo;
@@ -271,7 +282,7 @@ const STORE = (() => {
         if (!fechaOk(b.fecha_turno)) err(400, 'Indicá la fecha del turno');
         if (!/^\d{2}:\d{2}$/.test(b.hora || '')) err(400, 'Indicá la hora');
         if (!txt(b.lugar)) err(400, 'Indicá el lugar de encuentro');
-        Object.assign(t, { fecha_turno: b.fecha_turno, hora: b.hora, lugar: txt(b.lugar, 300), indicaciones: txt(b.indicaciones, 2000) });
+        Object.assign(t, { fecha_turno: b.fecha_turno, hora: b.hora, lugar: txt(b.lugar, 300), indicaciones: txt(b.indicaciones, 2000), obs_medico: txt(b.obs_medico, 2000) });
       }
       t.estado = b.estado; t.actualizado = ahora();
       await guardar('turnos', t.id, t);
@@ -294,7 +305,19 @@ const STORE = (() => {
     }
     err(404, 'No encontrado');
   }
-  return { handle };
+  // Subida de PDF (solo Lazos Garrahan): el archivo va al almacenamiento del artefacto y la base guarda la referencia
+  async function subirDocumento(pid, archivo) {
+    await iniciar();
+    if (me.rol !== 'admin') err(403, 'Solo Lazos Garrahan sube documentos');
+    await getP(pid);
+    const as = await claude.use('assets');
+    if (!as) err(503, 'No se pueden subir archivos en esta vista.');
+    let a;
+    try { a = await as.upload(archivo); } catch (e) { err(500, 'No se pudo subir el archivo. Probá de nuevo.'); }
+    await nuevo('documentos', { patient_id: pid, nombre: txt(archivo.name, 200) || 'documento.pdf', tamano: a.sizeBytes || archivo.size, asset_id: a.id, subido_por: me.id, creado: ahora() });
+    return { ok: true };
+  }
+  return { handle, subirDocumento };
 })();
 
 // Ruteo interno sin cambiar la dirección del artefacto

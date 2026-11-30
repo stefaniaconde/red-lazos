@@ -55,7 +55,7 @@ function confirmar(msg) {
     $('#no').onclick = () => { cerrarModal(); res(false); };
   });
 }
-function cerrarModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; }
+function cerrarModal() { const mb = document.querySelector('.modal-box'); if (mb) mb.classList.remove('ancho'); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-cerrar]')) cerrarModal(); });
 const formData = f => Object.fromEntries(new FormData(f).entries());
 const opciones = (lista, sel) => lista.map(o => `<option ${o === sel ? 'selected' : ''}>${esc(o)}</option>`).join('');
@@ -67,13 +67,13 @@ function mostrarError(form, e) {
 
 // ============================================================ Definición de campos clínicos
 const LAB = [
-  ['Peso y talla', [['peso', 'Peso', 'kg'], ['talla', 'Talla', 'cm']]],
+  ['Peso, talla y perímetro cefálico', [['peso', 'Peso', 'kg'], ['talla', 'Talla', 'cm'], ['pc', 'Perímetro cefálico', 'cm']]],
   ['Hepatograma', [['bt', 'Bilirrubina total', 'mg/dL'], ['bd', 'Bilirrubina directa', 'mg/dL'], ['got', 'GOT / AST', 'U/L'], ['gpt', 'GPT / ALT', 'U/L'], ['fal', 'FAL', 'U/L'], ['ggt', 'GGT', 'U/L'], ['rin', 'RIN', '']]],
   ['Albúmina', [['albumina', 'Albúmina', 'g/dL']]],
   ['Hemograma', [['hb', 'Hemoglobina', 'g/dL'], ['hto', 'Hematocrito', '%'], ['gb', 'Glóbulos blancos', '/mm³'], ['neutrofilos', 'Neutrófilos', '/mm³'], ['linfocitos', 'Linfocitos', '/mm³'], ['plaquetas', 'Plaquetas', '/mm³']]],
   ['Función renal', [['urea', 'Urea', 'mg/dL'], ['creatinina', 'Creatinina', 'mg/dL']]],
   ['Medio interno', [['na', 'Sodio (Na)', 'mEq/L'], ['k', 'Potasio (K)', 'mEq/L'], ['cl', 'Cloro (Cl)', 'mEq/L'], ['ca', 'Calcio (Ca)', 'mg/dL'], ['mg', 'Magnesio (Mg)', 'mg/dL'], ['p', 'Fósforo (P)', 'mg/dL'], ['ph', 'pH', ''], ['hco3', 'Bicarbonato (HCO₃)', 'mEq/L']]],
-  ['Dosaje de inmunosupresores', [['tacrolimus', 'Tacrolimus', 'ng/mL'], ['ciclosporina', 'Ciclosporina', 'ng/mL'], ['everolimus', 'Everolimus', 'ng/mL'], ['sirolimus', 'Sirolimus', 'ng/mL']]]
+  ['Dosaje de inmunosupresores', [['tacrolimus', 'Tacrolimus', 'ng/mL'], ['sirolimus', 'Sirolimus', 'ng/mL']]]
 ];
 const ECO = [['arteria_hepatica', 'Arteria hepática'], ['vena_porta', 'Vena porta'], ['vsh', 'Venas suprahepáticas (VSH)'], ['via_biliar', 'Vía biliar'], ['liquido_libre', 'Líquido libre'], ['bazo', 'Bazo']];
 const isTexto = lista => (lista || []).map(x => `${x.droga === 'Otro' && x.detalle ? x.detalle : x.droga}${x.dosis ? ' — ' + x.dosis : ''}`);
@@ -243,6 +243,7 @@ async function vistaFormPaciente(id) {
         <div><label>Apellido *</label><input name="apellido" required value="${esc(p.apellido)}"></div>
         <div><label>DNI / Documento *</label><input name="dni" required value="${esc(p.dni)}" inputmode="numeric"></div>
         <div><label>Fecha de nacimiento * <span id="edad" class="unidad"></span></label><input name="fecha_nac" type="date" required max="${hoy()}" value="${esc(p.fecha_nac)}"></div>
+        <div><label>Sexo</label><select name="sexo"><option value="">Sin dato</option>${opciones(['Femenino', 'Masculino'], p.sexo)}</select></div>
       </div></fieldset>
       <fieldset class="grupo"><legend>Trasplante y seguimiento</legend><div class="grid">
         <div><label>Etapa *</label><select name="etapa" id="etapa">${opciones(ETAPAS, p.etapa || 'Post-trasplante')}</select></div>
@@ -293,7 +294,7 @@ async function vistaFormPaciente(id) {
 // ============================================================ Ficha del paciente
 async function vistaPaciente(id, tab) {
   tab = tab || 'evolucion';
-  const { paciente: p, controles, turnos, especialidades = [] } = await api('GET', '/pacientes/' + id);
+  const { paciente: p, controles, turnos, especialidades = [], documentos = [] } = await api('GET', '/pacientes/' + id);
   const pend = turnos.filter(t => ['Solicitado', 'Confirmado'].includes(t.estado)).length;
   const pendEsp = especialidades.filter(x => ['Pendiente', 'Disponible'].includes(x.estado)).length;
   $('#app').innerHTML = `
@@ -303,6 +304,8 @@ async function vistaPaciente(id, tab) {
         <div class="acciones">
           <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
           ${ME.esGarrahan ? '<button class="btn sec" id="b-turno">Solicitar turno</button>' : ''}
+          <button class="btn sec" id="b-crec">Crecimiento</button>
+          ${!ME.esGarrahan ? `<a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, `Hola, necesito que me envíes el resumen del último control en Garrahan de ${p.apellido}, ${p.nombre}, DNI ${p.dni}.`))}">Pedir resumen del último control en Garrahan</a>` : ''}
           <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>
           <button class="btn sec" id="b-print">Imprimir</button>
         </div></div>
@@ -316,11 +319,13 @@ async function vistaPaciente(id, tab) {
         <div><span>Medicación de base</span>${esc(p.medicacion_base) || '—'}</div>
         <div><span>Complicaciones</span>${esc(p.complicaciones) || 'Sin complicaciones registradas'}</div>
         <div><span>Esquema de vacunas</span>${p.vacunas === 'Completo' ? '<span class="badge b-realizado">Completo</span>' : p.vacunas ? `<span class="badge b-solicitado">${esc(p.vacunas)}</span>` : '—'}</div>
+        <div><span>Último control en Garrahan</span>${(() => { const u = controles.find(c => c.origen === 'Garrahan'); return u ? `<b>${fmt(u.fecha)}</b> <span class="muted">(${u.fecha === hoy() ? 'hoy' : 'hace ' + edad(u.fecha, hoy())})</span>` : 'Sin controles en Garrahan'; })()}</div>
+        <div><span>Sexo</span>${esc(p.sexo) || '—'}</div>
         <div><span>Último control en provincia</span>${(() => { const u = controles.find(c => c.origen === 'Provincia'); return u ? `<b>${fmt(u.fecha)}</b> · ${esc(u.centro)} <span class="muted">(${u.fecha === hoy() ? "hoy" : "hace " + edad(u.fecha, hoy())})</span>` : 'Sin controles en provincia'; })()}</div>
       </div>
     </div>
     <div class="tabs">
-      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['turnos', `Turnos (${pend} pendientes)`], ['especialidades', `Especialidades (${pendEsp} pendientes)`]]
+      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['turnos', `Turnos (${pend} pendientes)`], ['especialidades', `Especialidades (${pendEsp} pendientes)`], ['documentos', `Documentos (${documentos.length})`]]
         .map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'activo' : ''}">${t}</button>`).join('')}
     </div>
     <div id="panel"></div>`;
@@ -343,11 +348,90 @@ async function vistaPaciente(id, tab) {
   if (tab === 'turnos') panel.innerHTML = tablaTurnos(turnos, false);
   if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'), turnos, p);
   if (tab === 'especialidades') panelEspecialidades(panel, p, especialidades, () => vistaPaciente(id, 'especialidades'));
+  if (tab === 'documentos') panelDocumentos(panel, p, documentos, () => vistaPaciente(id, 'documentos'));
+  $('#b-crec').onclick = () => modalCrecimiento(p, controles);
   if (AVISO) {
     const c = AVISO; AVISO = null;
     modal(`<h2>Control guardado</h2><p>Avisale al equipo de Lazos que cargaste este control:</p>
       <div class="acciones mt">${botonWpp(p, c)}<button class="btn sec" data-cerrar>Ahora no</button></div>`);
   }
+}
+
+// ============================================================ Seguimiento de crecimiento
+function graficoCrec(titulo, unidad, pts) {
+  if (!pts.length) return `<div class="crec-graf"><h3>${titulo}</h3><p class="muted">Sin datos cargados.</p></div>`;
+  const W = 560, H = 210, ml = 44, mr = 14, mt = 12, mb = 32;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x1 - x0 < 1) { x0 = Math.max(0, x0 - 0.5); x1 = x0 + 1; }
+  let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = Math.max((y1 - y0) * 0.15, y1 * 0.05, 1); y0 = Math.max(0, y0 - pad); y1 = y1 + pad;
+  const sx = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), sy = y => H - mb - (y - y0) / (y1 - y0) * (H - mt - mb);
+  const paso = v => { const r = v / 4, p10 = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 5, 10].map(m => m * p10).find(m => m >= r) || r; };
+  const py = paso(y1 - y0), ty = []; for (let v = Math.ceil(y0 / py) * py; v <= y1; v += py) ty.push(+v.toFixed(2));
+  const px = (x1 - x0) > 6 ? 2 : (x1 - x0) > 2.5 ? 1 : 0.5, tx = []; for (let v = Math.ceil(x0 / px) * px; v <= x1 + 1e-9; v += px) tx.push(+v.toFixed(2));
+  const linea = pts.map((p, i) => `${i ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ');
+  return `<div class="crec-graf"><h3>${titulo} <span class="unidad">${unidad}</span></h3>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titulo} según la edad">
+      ${ty.map(v => `<line x1="${ml}" x2="${W - mr}" y1="${sy(v)}" y2="${sy(v)}" class="g-grid"/><text x="${ml - 6}" y="${sy(v) + 4}" text-anchor="end" class="g-txt">${String(v).replace('.', ',')}</text>`).join('')}
+      ${tx.map(v => `<text x="${sx(v)}" y="${H - mb + 18}" text-anchor="middle" class="g-txt">${String(v).replace('.', ',')}</text>`).join('')}
+      <text x="${W - mr}" y="${H - 2}" text-anchor="end" class="g-txt">edad (años)</text>
+      <path d="${linea}" class="g-linea"/>
+      ${pts.map(p => `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="4.5" class="g-punto ${p.origen === 'Provincia' ? 'g-prov' : ''}"><title>${fmt(p.fecha)} · ${edadTexto(p.x)}: ${String(p.y).replace('.', ',')} ${unidad}</title></circle>`).join('')}
+    </svg></div>`;
+}
+const edadTexto = anios => { const m = Math.round(anios * 12); return m < 24 ? m + ' meses' : Math.floor(m / 12) + ' a ' + (m % 12 ? (m % 12) + ' m' : ''); };
+function modalCrecimiento(p, controles) {
+  const nac = new Date(p.fecha_nac + 'T00:00');
+  const filas = controles.filter(c => c.lab && (c.lab.peso != null || c.lab.talla != null || c.lab.pc != null))
+    .map(c => ({ fecha: c.fecha, origen: c.origen, x: (new Date(c.fecha + 'T00:00') - nac) / (365.25 * 864e5), peso: c.lab.peso, talla: c.lab.talla, pc: c.lab.pc }))
+    .sort((a, b) => a.x - b.x);
+  const serie = k => filas.filter(f => f[k] != null).map(f => ({ x: f.x, y: f[k], fecha: f.fecha, origen: f.origen }));
+  const imc = f => f.peso != null && f.talla ? (f.peso / Math.pow(f.talla / 100, 2)).toFixed(1).replace('.', ',') : '';
+  const coma = v => v == null ? '' : String(v).replace('.', ',');
+  document.querySelector('.modal-box').classList.add('ancho');
+  modal(`<h2>Seguimiento de crecimiento</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)} · ${esc(p.sexo || 'sexo sin dato')} · nacimiento ${fmt(p.fecha_nac)}</p>
+    ${!filas.length ? '<div class="aviso">Todavía no hay controles con peso, talla o perímetro cefálico.</div>' : `
+    <div class="crec-grid">${graficoCrec('Peso', 'kg', serie('peso'))}${graficoCrec('Talla', 'cm', serie('talla'))}${graficoCrec('Perímetro cefálico', 'cm', serie('pc'))}</div>
+    <p class="muted">Puntos azules: controles en Garrahan · verdes: controles en provincia. Tocá un punto para ver el valor.</p>
+    <div class="tabla-scroll mt"><table><thead><tr><th>Fecha</th><th>Edad</th><th>Peso (kg)</th><th>Talla (cm)</th><th>PC (cm)</th><th>IMC</th></tr></thead><tbody>
+      ${filas.slice().reverse().map(f => `<tr><td>${fmt(f.fecha)}</td><td class="nw">${edadTexto(f.x)}</td><td>${coma(f.peso)}</td><td>${coma(f.talla)}</td><td>${coma(f.pc)}</td><td>${imc(f)}</td></tr>`).join('')}
+    </tbody></table></div>`}
+    <div class="crec-ref mt"><b>Comparar con las referencias de la SAP</b><br>
+      Usá la <i>Guía para la evaluación del crecimiento físico</i> (SAP, 2013) o la calculadora LMS del Servicio de Crecimiento y Desarrollo del Garrahan.
+      <div class="acciones mt"><a class="btn chico sec" target="_blank" rel="noopener" href="https://www.sap.org.ar">Sociedad Argentina de Pediatría</a>
+      <a class="btn chico sec" target="_blank" rel="noopener" href="https://www.garrahan.gov.ar/PDFS/crecimiento_y_desarrollo/manuallmsgrowth.pdf">Calculadora LMS del Garrahan (instructivo)</a></div></div>
+    <div class="acciones mt"><button class="btn" data-cerrar>Cerrar</button></div>`);
+}
+
+// ============================================================ Documentos (PDF que sube Lazos Garrahan)
+async function subirDocumento(pid, archivo) {
+  if (typeof STORE !== 'undefined' && STORE.subirDocumento) return STORE.subirDocumento(pid, archivo);
+  const r = await fetch(`/api/pacientes/${pid}/documentos`, { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/pdf', 'X-Lazos': '1', 'X-Nombre': encodeURIComponent(archivo.name) }, body: archivo });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'No se pudo subir el archivo');
+  return d;
+}
+function panelDocumentos(panel, p, docs, recargar) {
+  panel.innerHTML = `${ME.rol === 'admin' ? `<div class="acciones"><label class="btn" for="doc-archivo">+ Subir PDF</label>
+      <input type="file" id="doc-archivo" accept="application/pdf" class="hidden"><span id="doc-estado" class="muted"></span></div>` : ''}
+    <p class="muted mt">Resúmenes de control y otros documentos del paciente en PDF. Los sube Lazos Garrahan; el médico de la provincia los puede ver.</p>
+    ${docs.length ? `<div class="tabla-scroll"><table><thead><tr><th>Documento</th><th>Subido</th><th></th></tr></thead><tbody>
+      ${docs.map(d => `<tr><td><b>${esc(d.nombre)}</b>${d.tamano ? ` <span class="muted">(${Math.max(1, Math.round(d.tamano / 1024))} KB)</span>` : ''}</td><td>${fmt(d.creado)}</td>
+        <td><div class="acciones"><a class="btn chico" target="_blank" rel="noopener" href="${esc(d.url)}">Ver PDF</a>
+        ${ME.rol === 'admin' ? `<button class="btn chico peligro" data-borrar-doc="${esc(d.id)}">Borrar</button>` : ''}</div></td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="card muted">Todavía no hay documentos.</div>'}`;
+  const inp = $('#doc-archivo');
+  if (inp) inp.onchange = async () => {
+    const a = inp.files[0]; if (!a) return;
+    if (a.type !== 'application/pdf' && !/\.pdf$/i.test(a.name)) { $('#doc-estado').textContent = 'Solo se aceptan archivos PDF.'; return; }
+    if (a.size > 8 * 1024 * 1024) { $('#doc-estado').textContent = 'El archivo supera los 8 MB.'; return; }
+    $('#doc-estado').textContent = 'Subiendo…';
+    try { await subirDocumento(p.id, a); toast('Documento subido'); recargar(); } catch (e) { $('#doc-estado').textContent = e.message; }
+  };
+  panel.querySelectorAll('[data-borrar-doc]').forEach(b => b.onclick = async () => {
+    if (!await confirmar('¿Borrar este documento? No se puede deshacer.')) return;
+    try { await api('DELETE', '/documentos/' + b.dataset.borrarDoc); toast('Documento borrado'); recargar(); } catch (e) { alert(e.message); }
+  });
 }
 
 // ============================================================ Especialidades en la ciudad de origen
@@ -437,6 +521,117 @@ function tablaEvolucion(controles) {
     <p class="muted">Columnas ordenadas de la más reciente a la más antigua. Azul = control Garrahan · Verde = control provincial.</p>`;
 }
 
+// ============================================================ Dictado del laboratorio
+// Nombres con que se puede decir cada valor (sin tildes, en minúscula)
+const ALIAS_LAB = {
+  peso: ['peso'], talla: ['talla', 'altura', 'estatura'], pc: ['perimetro cefalico', 'perimetro craneal', 'perimetro craneano', 'pc'],
+  bt: ['bilirrubina total', 'bili total', 'bt'], bd: ['bilirrubina directa', 'bili directa', 'bd'],
+  got: ['got', 'ast', 'tgo', 'transaminasa oxalacetica'], gpt: ['gpt', 'alt', 'tgp', 'transaminasa piruvica'],
+  fal: ['fosfatasa alcalina', 'fosfatasa', 'fal'], ggt: ['gamma glutamil transpeptidasa', 'gamma glutamil', 'gammaglutamil', 'gamma gt', 'gama gt', 'ggt', 'gegete'],
+  rin: ['rin', 'inr', 'kin'], albumina: ['albumina'],
+  hb: ['hemoglobina', 'hb'], hto: ['hematocrito', 'hto'], gb: ['globulos blancos', 'blancos', 'leucocitos', 'gb'],
+  neutrofilos: ['neutrofilos'], linfocitos: ['linfocitos'], plaquetas: ['plaquetas'],
+  urea: ['urea'], creatinina: ['creatinina', 'creatininemia'],
+  na: ['sodio', 'na'], k: ['potasio', 'k'], cl: ['cloro', 'cl'], ca: ['calcio', 'ca'], mg: ['magnesio'], p: ['fosforo'],
+  ph: ['ph', 'pe hache'], hco3: ['bicarbonato', 'hco3'],
+  tacrolimus: ['tacrolimus', 'tacrolimo', 'tacro', 'fk'], ciclosporina: ['ciclosporina'], everolimus: ['everolimus'], sirolimus: ['sirolimus']
+};
+const ALIAS_ECO = { arteria_hepatica: ['arteria hepatica'], vena_porta: ['vena porta', 'porta'], vsh: ['venas suprahepaticas', 'suprahepaticas', 'vsh'],
+  via_biliar: ['via biliar', 'vias biliares'], liquido_libre: ['liquido libre'], bazo: ['bazo'] };
+const CONTEOS = ['gb', 'neutrofilos', 'linfocitos', 'plaquetas'];
+const NUM_PAL = { cero: 0, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
+const sinTildes = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '');
+function leerDictado(texto) {
+  let t = ' ' + sinTildes(String(texto).toLowerCase()) + ' ';
+  t = t.replace(/\b(cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/g, m => NUM_PAL[m]);
+  t = t.replace(/(\d)\s*(?:coma|punto)\s*(\d)/g, '$1,$2');
+  const lab = {}, eco = {};
+  const esc_ = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const numero = (txt, conteo) => {
+    let n = txt.replace(/\s/g, '');
+    if (conteo && /^\d{1,3}([.,]\d{3})+$/.test(n)) n = n.replace(/[.,]/g, '');   // 210.000 plaquetas
+    else n = n.replace(',', '.');
+    const v = Number(n); return isFinite(v) ? v : null;
+  };
+  for (const [k, nombres] of Object.entries(ALIAS_LAB)) {
+    const re = new RegExp('(?:^|[^a-z0-9])(?:' + nombres.map(esc_).join('|') + ')\\s*(?:de|es|en|:|=)?\\s*(\\d+(?:[.,]\\d+)*)(\\s*mil\\b)?', 'g');
+    let m, v = null;
+    while ((m = re.exec(t))) { v = numero(m[1], CONTEOS.includes(k)); if (v !== null && m[2]) v *= 1000; }
+    if (v !== null) lab[k] = v;
+  }
+  for (const [k, nombres] of Object.entries(ALIAS_ECO)) {
+    const re = new RegExp('(?:^|[^a-z0-9])(?:' + nombres.map(esc_).join('|') + ')\\s*(?:es|:)?\\s*(normal|anormal|alterad[oa]s?|patologic[oa]s?|dilatad[oa]s?|presente|ausente|sin liquido|con liquido)', 'g');
+    let m; while ((m = re.exec(t))) eco[k] = /^(normal|ausente|sin liquido)$/.test(m[1]) ? 'Normal' : 'Anormal';
+  }
+  const bz = /(?:^|[^a-z])bazo\s*(?:de|mide|:)?\s*(\d+(?:[.,]\d+)?)\s*(?:cm|centimetros)?/.exec(t);
+  if (bz) eco.bazo_cm = Number(bz[1].replace(',', '.'));
+  return { lab, eco };
+}
+// Micrófono: en Claude usa su dictado; en el navegador, el reconocimiento de voz si existe. Si no hay, queda el micrófono del teclado.
+async function prepararMicrofono() {
+  try {
+    if (window.claude && claude.use) {
+      const d = await claude.use('dictation');
+      if (d) return { tipo: 'claude', d };
+    }
+  } catch (e) { /* sin dictado */ }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  return SR ? { tipo: 'web', SR } : null;
+}
+function enlazarDictado(f) {
+  const caja = $('#dict-texto'), res = $('#dict-res'), btn = $('#dict-mic'), est = $('#dict-estado');
+  const NOMBRES = Object.fromEntries(LAB.flatMap(([, cs]) => cs.map(([k, l, u]) => [k, [l, u]])));
+  const NOM_ECO = Object.fromEntries(ECO);
+  const aplicar = () => {
+    const { lab, eco } = leerDictado(caja.value);
+    const hechos = [];
+    for (const [k, v] of Object.entries(lab)) {
+      const el = f.elements['lab.' + k]; if (!el) continue;
+      el.value = String(v).replace('.', ','); el.classList.add('dictado');
+      hechos.push(`${NOMBRES[k][0]} <b>${esc(String(v).replace('.', ','))}</b> ${esc(NOMBRES[k][1])}`);
+    }
+    for (const [k, v] of Object.entries(eco)) {
+      if (k === 'bazo_cm') { f.elements['eco.bazo_cm'].value = String(v).replace('.', ','); f.elements['eco.bazo_cm'].classList.add('dictado'); hechos.push(`Bazo <b>${esc(String(v).replace('.', ','))}</b> cm`); continue; }
+      const r = $(`#${k}-${v === 'Normal' ? 'n' : 'a'}`); if (r) r.checked = true;
+      hechos.push(`${esc(NOM_ECO[k])}: <b class="${v === 'Anormal' ? 'anormal' : ''}">${v}</b>`);
+    }
+    res.innerHTML = hechos.length ? `<div class="ok">Completé: ${hechos.join(' · ')}</div>` : (caja.value.trim() ? '<div class="aviso">No reconocí valores todavía. Decí el nombre y después el número, por ejemplo “GGT 88”.</div>' : '');
+  };
+  let tm; caja.oninput = () => { clearTimeout(tm); tm = setTimeout(aplicar, 300); };
+  $('#dict-aplicar').onclick = aplicar;
+  const agregar = txt => { caja.value = (caja.value ? caja.value.replace(/\s+$/, '') + ' ' : '') + txt.trim(); aplicar(); };
+  prepararMicrofono().then(mic => {
+    if (!mic) return;
+    btn.classList.remove('hidden');
+    let escuchando = false, rec = null;
+    const dibujar = on => { escuchando = on; btn.textContent = on ? '■ Parar' : '● Dictar'; btn.classList.toggle('peligro', on); est.textContent = on ? 'Escuchando… decí los valores' : ''; };
+    if (mic.tipo === 'claude') {
+      mic.d.onFinal(({ text }) => agregar(text));
+      mic.d.onPartial(({ text }) => { if (escuchando) est.textContent = text ? '… ' + text : 'Escuchando… decí los valores'; });
+      mic.d.onState(({ state, reason }) => { dibujar(state !== 'idle'); if (state === 'idle' && reason === 'unavailable') btn.classList.add('hidden'); });
+      btn.onclick = () => {
+        if (escuchando) { mic.d.stop(); return; }
+        mic.d.start({ language: 'es' }).catch(e => { est.textContent = e.code === 'not_granted' ? 'Sin permiso de micrófono: usá el micrófono del teclado.' : 'No se pudo usar el micrófono: usá el del teclado.'; if (e.code === 'not_granted' || e.code === 'unavailable') btn.classList.add('hidden'); });
+      };
+    } else {
+      btn.onclick = () => {
+        if (escuchando && rec) { rec.stop(); return; }
+        rec = new mic.SR(); rec.lang = 'es-AR'; rec.continuous = true; rec.interimResults = true;
+        rec.onresult = ev => {
+          let parcial = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            if (ev.results[i].isFinal) agregar(ev.results[i][0].transcript); else parcial += ev.results[i][0].transcript;
+          }
+          est.textContent = parcial ? '… ' + parcial : 'Escuchando… decí los valores';
+        };
+        rec.onend = () => dibujar(false);
+        rec.onerror = e => { dibujar(false); if (e.error === 'not-allowed') { est.textContent = 'Sin permiso de micrófono: usá el micrófono del teclado.'; btn.classList.add('hidden'); } };
+        try { rec.start(); dibujar(true); } catch (e) { dibujar(false); }
+      };
+    }
+  });
+}
+
 // ============================================================ Nuevo control
 async function vistaFormControl(id, cid) {
   const datos = await api('GET', '/pacientes/' + id), p = datos.paciente;
@@ -454,10 +649,17 @@ async function vistaFormControl(id, cid) {
     <form id="f" class="card">
       ${lugarOrigen}
       <div class="grid"><div><label>Fecha del control *</label><input type="date" name="fecha" required max="${hoy()}" value="${esc(c ? c.fecha : hoy())}"></div></div>
+      <fieldset class="grupo dictar"><legend>Dictar el laboratorio</legend>
+        <p class="muted">Tocá el recuadro y usá el <b>micrófono del teclado</b> del celular${' '}(o el botón “Dictar”). Decí el nombre y el valor, por ejemplo:
+        <i>“GGT 88, GOT 45, GPT 62, bilirrubina total 0,6, tacrolimus 6,8, plaquetas 210 mil, vía biliar anormal, bazo 8,5”</i>. Los casilleros se completan solos; revisalos antes de guardar.</p>
+        <textarea id="dict-texto" placeholder="Dictá o escribí acá los valores…"></textarea>
+        <div class="acciones mt"><button type="button" class="btn hidden" id="dict-mic">● Dictar</button><button type="button" class="btn sec" id="dict-aplicar">Completar casilleros</button><span id="dict-estado" class="muted"></span></div>
+        <div id="dict-res"></div>
+      </fieldset>
       <h2>Laboratorio</h2><p class="muted">Cargue solo los valores disponibles; los campos vacíos no se guardan.</p>
-      ${LAB.map(([grupo, campos]) => `<fieldset class="grupo"><legend>${grupo}</legend><div class="grid chica">
+      ${LAB.map(([grupo, campos], gi) => `<fieldset class="grupo"><legend>${grupo}</legend><div class="grid chica">
         ${campos.map(([k, l, u]) => `<div><label>${l} <span class="unidad">${u}</span></label><input name="lab.${k}" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*"></div>`).join('')}
-      </div></fieldset>`).join('')}
+      </div>${gi === 0 ? '<button type="button" class="btn chico sec mt" id="b-crec-f">Ver seguimiento de crecimiento</button>' : ''}</fieldset>`).join('')}
       <h2>Ecografía abdominal</h2>
       <fieldset class="grupo"><legend>Hallazgos</legend>
         ${ECO.map(([k, l]) => `<div class="eco-fila"><span>${l}</span><div class="seg">
@@ -472,6 +674,8 @@ async function vistaFormControl(id, cid) {
       <textarea name="observaciones" placeholder="Examen físico, peso/talla, cambios de medicación, plan…"></textarea>
       <div class="acciones mt"><button class="btn" type="submit">Guardar control</button><a class="btn sec" href="#/paciente/${id}${c ? '/controles' : ''}">Cancelar</a></div>
     </form>`;
+  enlazarDictado($('#f'));
+  $('#b-crec-f').onclick = () => modalCrecimiento(p, datos.controles);
   if ($('#origen')) { const upd = () => $('#c-prov').classList.toggle('hidden', $('#origen').value !== 'Provincia'); $('#origen').onchange = upd; upd(); }
   if (c) { // completar con los valores guardados
     const f = $('#f');
@@ -502,7 +706,7 @@ async function vistaFormControl(id, cid) {
 }
 
 // ============================================================ Turnos (Lazos pide un turno a un médico de la red; el médico lo confirma)
-const TIPOS_TURNO = ['Seguimiento', 'Control por intercurrencia'];
+const TIPOS_TURNO = ['Nuevo control', 'Control por intercurrencia'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const PERIODOS = ['Primera quincena de', 'Segunda quincena de', 'En el transcurso de'];
 function mesesProximos() {
@@ -512,18 +716,30 @@ function mesesProximos() {
 }
 const nombreMedico = m => [m.nombre, m.apellido].filter(Boolean).join(' ');
 const linkWa = (wa, texto) => 'https://wa.me/' + wa + '?text=' + encodeURIComponent(texto);
+const esIntercurrencia = t => /intercurrencia/i.test(t.tipo || '');
 function mensajePedido(p, t) {
-  return `Red Lazos: te pedimos un turno de ${String(t.tipo).toLowerCase()} para ${p.apellido}, ${p.nombre}. Qué le pedimos: ${t.pedido}.` +
+  if (esIntercurrencia(t))
+    return `Red Lazos: te pedimos un control por intercurrencia para ${p.apellido}, ${p.nombre}.` + (t.observaciones ? ` Observaciones: ${t.observaciones}.` : '') + ' Confirmalo en la app de Red Lazos.';
+  return `Red Lazos: te pedimos un nuevo control para ${p.apellido}, ${p.nombre}. Qué le pedimos: ${t.pedido}.` +
     (t.observaciones ? ` Observaciones: ${t.observaciones}.` : '') + ` Fecha aproximada: ${t.fecha_aprox}. Confirmalo en la app de Red Lazos.`;
 }
 function mensajeConfirmado(p, t) {
   return `Red Lazos: turno confirmado para ${p.apellido}, ${p.nombre} el ${fmt(t.fecha_turno)} a las ${t.hora} en ${t.lugar}.` + (t.indicaciones ? ` Indicaciones: ${t.indicaciones}` : '');
 }
 
-async function modalTurno(p) {
-  const id = p.id;
+function modalTurno(p) {
+  modal(`<h2>Solicitar turno</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)}</p>
+    <div class="dos-botones">
+      <button class="btn" id="tt-control">Nuevo control</button>
+      <button class="btn naranja" id="tt-inter">Control por intercurrencia</button>
+    </div><div class="acciones mt"><button class="btn sec" data-cerrar>Cancelar</button></div>`);
+  $('#tt-control').onclick = () => formTurno(p, 'Nuevo control');
+  $('#tt-inter').onclick = () => formTurno(p, 'Control por intercurrencia');
+}
+async function formTurno(p, tipo) {
+  const id = p.id, inter = tipo === 'Control por intercurrencia';
   const mes = mesesProximos();
-  modal(`<h2>Solicitar turno</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)}</p><form id="fm">
+  modal(`<h2>${esc(tipo)}</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)}</p><form id="fm">
     <div class="grid">
       <div><label>Provincia / país *</label><select name="provincia" id="t-prov" required>${opciones(CAT.JURISDICCIONES, p.provincia)}</select></div>
       <div><label>Médico/a *</label><select name="medico_id" id="t-med" required></select></div>
@@ -532,13 +748,10 @@ async function modalTurno(p) {
       <div><label>Nombre *</label><input name="m_nombre"></div><div><label>Apellido *</label><input name="m_apellido"></div>
       <div><label>Teléfono (WhatsApp)</label><input name="m_telefono" inputmode="tel" placeholder="Ej: 387 412 3456"></div>
     </div><p class="muted">Queda guardado en "Médicos".</p></div>
-    <div class="mt"><label>Turno para *</label><div class="seg">
-      ${TIPOS_TURNO.map((x, i) => `<input type="radio" name="tipo" id="tt${i}" value="${esc(x)}" ${i === 0 ? 'checked' : ''}><label class="n" for="tt${i}">${esc(x)}</label>`).join('')}
-    </div></div>
-    <div class="mt"><label>¿Qué le pedimos? *</label><textarea name="pedido" required placeholder="Ej: hepatograma, dosaje de tacrolimus y ecografía Doppler"></textarea></div>
-    <div class="mt"><label>Observaciones</label><textarea name="observaciones"></textarea></div>
-    <div class="mt"><label>Fecha aproximada *</label><div class="grid">
-      <select name="periodo">${opciones(PERIODOS)}</select><select name="mes">${opciones(mes, mes[1])}</select></div></div>
+    ${inter ? '' : `<div class="mt"><label>¿Qué le pedimos? *</label><textarea name="pedido" required placeholder="Ej: hepatograma, dosaje de tacrolimus y ecografía Doppler"></textarea></div>`}
+    <div class="mt"><label>Observaciones${inter ? ' *' : ''}</label><textarea name="observaciones" ${inter ? 'required placeholder="Contale al médico qué pasa"' : ''}></textarea></div>
+    ${inter ? '' : `<div class="mt"><label>Fecha aproximada *</label><div class="grid">
+      <select name="periodo">${opciones(PERIODOS)}</select><select name="mes">${opciones(mes, mes[1])}</select></div></div>`}
     <div class="acciones mt"><button class="btn" type="submit">Enviar pedido</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
   const f = $('#fm');
   const cargarMedicos = async () => {
@@ -556,14 +769,14 @@ async function modalTurno(p) {
   f.onsubmit = async e => {
     e.preventDefault();
     const d = formData(f);
-    const t = { provincia: d.provincia, tipo: d.tipo, pedido: d.pedido, observaciones: d.observaciones, fecha_aprox: d.periodo + ' ' + d.mes };
+    const t = { provincia: d.provincia, tipo, pedido: d.pedido || '', observaciones: d.observaciones, fecha_aprox: inter ? '' : d.periodo + ' ' + d.mes };
     if (d.medico_id === 'nuevo') t.medico_nuevo = { nombre: d.m_nombre, apellido: d.m_apellido, telefono: d.m_telefono, wa: telWpp(d.m_telefono), provincia: d.provincia };
     else t.medico_id = d.medico_id;
     try {
       const r = await api('POST', `/pacientes/${id}/turnos`, t);
       await vistaPaciente(id, 'turnos');
       const wa = r.medico && r.medico.wa;
-      modal(`<h2>Pedido de turno enviado</h2><p>${esc(r.medico ? nombreMedico(r.medico) : 'El médico')} lo va a ver en su app para confirmarlo.</p>
+      modal(`<h2>Pedido enviado</h2><p>${esc(r.medico ? nombreMedico(r.medico) : 'El médico')} lo va a ver en su app para confirmarlo.</p>
         ${wa ? '<p>¿Le avisás también por WhatsApp?</p>' : '<p class="muted">Este médico no tiene teléfono cargado para avisarle por WhatsApp.</p>'}
         <div class="acciones mt">${wa ? `<a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(wa, mensajePedido(p, t)))}">Avisar por WhatsApp</a>` : ''}
         <button class="btn sec" data-cerrar>${wa ? 'Ahora no' : 'Listo'}</button></div>`);
@@ -577,10 +790,10 @@ function tablaTurnos(turnos, conPaciente) {
   ${turnos.map(t => `<tr>
     ${conPaciente ? `<td><a href="#/paciente/${esc(t.patient_id)}">${esc(t.apellido)}, ${esc(t.nombre)}</a><br><span class="muted">DNI ${esc(t.dni)}</span></td>` : ''}
     <td>${esc(t.medico_nombre || '—')}<br><span class="muted">${esc([t.medico_centro, t.provincia].filter(Boolean).join(' · '))}</span></td>
-    <td><span class="badge b-asignado">${esc(t.tipo || 'Seguimiento')}</span><br>${esc(t.pedido || t.motivo || '')}${t.observaciones ? `<br><span class="muted">Obs.: ${esc(t.observaciones)}</span>` : ''}
+    <td><span class="badge ${esIntercurrencia(t) ? 'b-urgente' : 'b-asignado'}">${esc(t.tipo === 'Seguimiento' ? 'Nuevo control' : (t.tipo || 'Nuevo control'))}</span><br>${esc(t.pedido || t.motivo || '')}${t.observaciones ? `<br><span class="muted">Obs.: ${esc(t.observaciones)}</span>` : ''}
       <br><span class="muted">Pedido el ${fmt(t.creado)}</span></td>
     <td>${esc(t.fecha_aprox || '')}</td><td>${badge(t.estado)}</td>
-    <td>${t.fecha_turno ? `<b class="nw">${fmt(t.fecha_turno)} ${esc(t.hora || '')}</b><br>${esc(t.lugar || '')}${t.indicaciones ? `<br><span class="muted">${esc(t.indicaciones)}</span>` : ''}` : ''}</td>
+    <td>${t.fecha_turno ? `<b class="nw">${fmt(t.fecha_turno)} ${esc(t.hora || '')}</b><br>${esc(t.lugar || '')}${t.indicaciones ? `<br><span class="muted">${esc(t.indicaciones)}</span>` : ''}` : ''}${t.obs_medico ? `<br><span class="muted">Obs. del médico: ${esc(t.obs_medico)}</span>` : ''}</td>
     <td class="noprint">${['Solicitado', 'Confirmado'].includes(t.estado) ? `<div class="acciones">
       <button class="btn chico" data-confirmar="${esc(t.id)}">${t.estado === 'Confirmado' ? 'Cambiar' : 'Confirmar turno'}</button>
       ${t.estado === 'Confirmado' ? `<button class="btn chico verde" data-estado="Realizado" data-id="${esc(t.id)}">Realizado</button>` : ''}
@@ -616,6 +829,7 @@ function enlazarTurnos(cont, recargar, turnos, paciente) {
       <div><label>Hora *</label><input type="time" name="hora" required value="${esc(t.hora || '')}"></div></div>
       <div class="mt"><label>Lugar de encuentro *</label><input name="lugar" required value="${esc(t.lugar || '')}" placeholder="Ej: Hospital Materno Infantil, consultorio 4"></div>
       <div class="mt"><label>Indicaciones</label><textarea name="indicaciones" placeholder="Ayuno, estudios a traer…">${esc(t.indicaciones || '')}</textarea></div>
+      ${esIntercurrencia(t) ? `${t.observaciones ? `<p class="muted mt">Lazos: ${esc(t.observaciones)}</p>` : ''}<div class="mt"><label>Observaciones del médico</label><textarea name="obs_medico" placeholder="Evaluación, conducta…">${esc(t.obs_medico || '')}</textarea></div>` : ''}
       <div class="acciones mt"><button class="btn" type="submit">Confirmar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
     $('#fm').onsubmit = async e => {
       e.preventDefault(); const d = formData(e.target);
