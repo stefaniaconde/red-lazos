@@ -988,28 +988,27 @@ async function vistaInicio() {
   const lista = (xs, fila) => xs.length ? `<div class="ini-lista">${xs.slice(0, lim).map(fila).join('')}</div>${xs.length > lim ? `<p class="muted">y ${xs.length - lim} más</p>` : ''}` : '<p class="ini-vacio">Nada pendiente.</p>';
   const tarjeta = (titulo, xs, color, fila, pie) => `<section class="ini-tarjeta c-${color}"><header><h2>${titulo}</h2><span class="ini-n">${xs.length}</span></header>${lista(xs, fila)}${pie || ''}</section>`;
   const filaPac = (p, extra) => `<a class="ini-item" href="#/paciente/${esc(p.id)}"><b>${nom(p)}</b><span>${extra}</span></a>`;
-  const sin6 = ps.filter(sinControl), colon = ps.filter(p => p.colonizado);
+  const sin6 = ps.filter(sinControl);
   const porConfirmar = ts.filter(t => t.estado === 'Solicitado').sort((a, b) => (a.creado || '').localeCompare(b.creado || ''));
   const semana = ts.filter(t => t.estado === 'Confirmado' && t.fecha_turno >= hoy() && t.fecha_turno <= masDias(hoy(), 7))
     .sort((a, b) => (a.fecha_turno + a.hora).localeCompare(b.fecha_turno + b.hora));
-  const novedades = tarjeta('Novedades sin leer', ns, 'azul', n => `<a class="ini-item" href="${esc(n.link || '#/notificaciones')}" data-not="${esc(n.id)}"><b>${esc(n.texto)}</b><span>${fmt(n.creado)}</span></a>`,
-    ns.length ? '<a class="ini-pie" href="#/notificaciones">Ver todas las notificaciones →</a>' : '');
+  // Novedades: solo pedidos de turno y resúmenes / PDF del Garrahan (el resto queda en "Notificaciones")
+  const nov = ns.filter(n => n.tipo === 'documento' || (n.tipo === 'turno' && /pidió un turno/.test(n.texto)));
+  const novedades = tarjeta('Novedades sin leer', nov, 'azul', n => `<a class="ini-item" href="${esc(n.link || '#/notificaciones')}" data-not="${esc(n.id)}"><b>${esc(n.texto)}</b><span>${fmt(n.creado)}</span></a>`,
+    '<a class="ini-pie" href="#/notificaciones">Ver todas las notificaciones →</a>');
   const filaTurnoPend = t => `<a class="ini-item" href="#/${ME.esGarrahan ? 'paciente/' + esc(t.patient_id) + '/turnos' : 'turnos'}"><b>${nom(t)}</b><span>${esc(t.tipo === 'Seguimiento' ? 'Nuevo control' : t.tipo || '')}${ME.esGarrahan ? ' · ' + esc(t.medico_nombre || '') : ''} · pedido hace ${diasDesde(t.creado)} días${diasDesde(t.creado) > 7 ? ' <em class="atrasado">sin respuesta</em>' : ''}</span></a>`;
   const filaTurno = t => `<a class="ini-item" href="#/${ME.esGarrahan ? 'paciente/' + esc(t.patient_id) + '/turnos' : 'turnos'}"><b>${nom(t)}</b><span>${fmt(t.fecha_turno)} de ${esc(t.hora)} a ${esc(finFranja(t.hora))}${ME.esGarrahan ? ' · ' + esc(t.medico_nombre || '') : ''}${t.lugar ? ' · ' + esc(t.lugar) : ''}</span></a>`;
   const tarjetas = ME.esGarrahan ? [
     tarjeta('Resúmenes por subir', rs, 'rojo', r => `<a class="ini-item" href="#/resumenes"><b>${nom(r)}</b><span>lo pidió ${esc(r.medico_nombre || 'un médico')}${r.provincia ? ' (' + esc(r.provincia) + ')' : ''} · ${fmt(r.creado)}</span></a>`,
       rs.length ? '<a class="ini-pie" href="#/resumenes">Ir a Subir resumen →</a>' : ''),
-    novedades,
     tarjeta('Turnos sin confirmar', porConfirmar, 'naranja', filaTurnoPend),
     tarjeta('Turnos de los próximos 7 días', semana, 'verde', filaTurno),
-    tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `${esc(p.provincia)} · último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`)),
-    tarjeta('Pacientes colonizados', colon, 'rojo', p => filaPac(p, `Germen: ${esc(p.germen || 'sin dato')} · ${esc(p.provincia)}`))
+    tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `${esc(p.provincia)} · último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`))
   ] : [
     tarjeta('Mis turnos de los próximos 7 días', semana, 'verde', filaTurno, '<a class="ini-pie" href="#/turnos">Ver mi agenda →</a>'),
     tarjeta('Pedidos de turno por confirmar', porConfirmar, 'naranja', filaTurnoPend),
     novedades,
-    tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`)),
-    tarjeta('Pacientes colonizados', colon, 'rojo', p => filaPac(p, `Germen: ${esc(p.germen || 'sin dato')}`))
+    tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`))
   ];
   const post = ps.filter(p => !esPre(p)).length;
   $('#app').innerHTML = `<div class="fila"><div><h1>Hola, ${esc(ME.nombre)}</h1>
