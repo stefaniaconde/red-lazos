@@ -144,3 +144,9 @@ body.portada .login .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); 
 .simulando { background: #fff4d6; color: #5a4300; padding: .55rem 1.2rem; text-align: center; font-size: .92rem; border-bottom: 1px solid #ecd9a0; }
 .simulando .btn { margin-left: .6rem; }
 .simular { max-width: 1200px; margin: 0 auto; padding: .7rem 1.2rem 0; text-align: right; }
+.b-pre { background: #f3e8ff; color: #6b21a8; }
+.b-pendiente { background: var(--naranja-claro); color: var(--naranja); }
+.b-disponible { background: var(--azul-claro); color: var(--azul); }
+.b-nodisponible { background: var(--rojo-claro); color: var(--rojo); }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: .45rem .8rem; }
+.datos div span.badge { display: inline-block; }

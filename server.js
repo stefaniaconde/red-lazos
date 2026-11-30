@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS agenda (
   creado TEXT NOT NULL DEFAULT (${NOW})
 );
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS referente_tel TEXT;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'Post-trasplante';
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS medicacion_base TEXT;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS complicaciones TEXT;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS vacunas TEXT;
+ALTER TABLE patients ALTER COLUMN fecha_th DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS especialidades (
+  id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+  especialidad TEXT NOT NULL, nota TEXT, estado TEXT NOT NULL DEFAULT 'Pendiente', fecha_turno TEXT, respuesta TEXT,
+  solicitado_por INTEGER REFERENCES users(id), respondido_por INTEGER REFERENCES users(id),
+  creado TEXT NOT NULL DEFAULT (${NOW}), actualizado TEXT
+);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS apellido TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS centro_atencion TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS cobertura TEXT;
@@ -217,15 +228,20 @@ function limpiarIS(lista) {
 function validarPaciente(b, user, esG) {
   const p = {
     nombre: txt(b.nombre, 100), apellido: txt(b.apellido, 100), dni: txt(b.dni, 20).replace(/[.\s]/g, ''),
-    fecha_nac: txt(b.fecha_nac, 10), fecha_th: txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
+    fecha_nac: txt(b.fecha_nac, 10), etapa: b.etapa === 'Pre-trasplante' ? 'Pre-trasplante' : 'Post-trasplante',
+    fecha_th: b.etapa === 'Pre-trasplante' ? null : txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
+    medicacion_base: txt(b.medicacion_base, 2000), complicaciones: txt(b.complicaciones, 2000),
+    vacunas: ['Completo', 'Completar en ciudad de origen'].includes(b.vacunas) ? b.vacunas : '',
     provincia: esG ? txt(b.provincia, 50) : user.centro, medico_referente: txt(b.medico_referente, 200),
     contacto: txt(b.contacto, 300), inmunosupresion: JSON.stringify(limpiarIS(b.inmunosupresion))
   };
   if (!p.nombre || !p.apellido) return ['Nombre y apellido son obligatorios'];
   if (!/^[0-9A-Za-z-]{5,20}$/.test(p.dni)) return ['DNI / documento inválido'];
   if (!fechaOk(p.fecha_nac)) return ['Fecha de nacimiento inválida'];
-  if (!fechaOk(p.fecha_th)) return ['Fecha de trasplante inválida'];
-  if (p.fecha_th < p.fecha_nac) return ['La fecha de trasplante es anterior al nacimiento'];
+  if (p.etapa === 'Post-trasplante') {
+    if (!fechaOk(p.fecha_th)) return ['Fecha de trasplante inválida'];
+    if (p.fecha_th < p.fecha_nac) return ['La fecha de trasplante es anterior al nacimiento'];
+  }
   if (!JURISDICCIONES.includes(p.provincia)) return ['Provincia / país de seguimiento inválido'];
   return [null, p];
 }
@@ -366,7 +382,7 @@ app.get('/api/pacientes', async (req, res) => {
   const q = '%' + txt(req.query.q, 100) + '%';
   const prov = req.esGarrahan ? txt(req.query.provincia, 50) : req.user.centro;
   const rows = await all(`
-    SELECT p.id,p.nombre,p.apellido,p.dni,p.fecha_nac,p.fecha_th,p.provincia,p.inmunosupresion,
+    SELECT p.id,p.nombre,p.apellido,p.dni,p.fecha_nac,p.fecha_th,p.etapa,p.provincia,p.inmunosupresion,
       (SELECT MAX(fecha) FROM controles c WHERE c.patient_id=p.id) ultimo_control,
       (SELECT COUNT(*)::int FROM intercurrencias i WHERE i.patient_id=p.id AND i.estado='Abierta') intercurrencias_abiertas,
       (SELECT COUNT(*)::int FROM turnos t WHERE t.patient_id=p.id AND t.estado IN ('Solicitado','Confirmado')) turnos_pendientes
@@ -382,15 +398,16 @@ app.post('/api/pacientes', async (req, res) => {
   if (err) return res.status(400).json({ error: err });
   let r;
   try {
-    r = await run(`INSERT INTO patients (nombre,apellido,dni,fecha_nac,fecha_th,diagnostico,provincia,medico_referente,contacto,inmunosupresion,creado_por)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion, req.user.id);
+    r = await run(`INSERT INTO patients (nombre,apellido,dni,fecha_nac,fecha_th,etapa,diagnostico,provincia,medico_referente,contacto,inmunosupresion,medicacion_base,complicaciones,vacunas,creado_por)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
+      p.medicacion_base, p.complicaciones, p.vacunas, req.user.id);
   } catch (e) {
     if (esDuplicado(e)) return res.status(400).json({ error: 'Ya existe un paciente con ese DNI' });
     throw e;
   }
   const id = r.rows[0].id;
   await audit(req, 'crear_paciente', 'id=' + id);
-  res.json({ ok: true, id });
+  res.json({ ok: true, id, vacunatorio: await pedirVacunatorio(id, p.vacunas, req.user.id) });
 });
 app.get('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const pid = req.paciente.id;
@@ -398,21 +415,24 @@ app.get('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   controles.forEach(c => { c.lab = JSON.parse(c.lab); c.eco = JSON.parse(c.eco); });
   const intercurrencias = await all('SELECT i.*, u.nombre cargado_por_nombre FROM intercurrencias i LEFT JOIN users u ON u.id=i.cargado_por WHERE patient_id=? ORDER BY fecha DESC, i.id DESC', pid);
   const turnos = await all(`${TURNOS_SQL} WHERE t.patient_id=? AND (?::int=0 OR t.medico_id=?) ORDER BY t.creado DESC`, pid, req.esGarrahan ? 0 : 1, req.user.id);
+  const especialidades = await all('SELECT * FROM especialidades WHERE patient_id=? ORDER BY creado DESC, id DESC', pid);
   await audit(req, 'ver_paciente', 'id=' + pid);
-  res.json({ paciente: req.paciente, controles, intercurrencias, turnos });
+  res.json({ paciente: req.paciente, controles, intercurrencias, turnos, especialidades });
 });
 app.put('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   const [err, p] = validarPaciente(req.body, req.user, req.esGarrahan);
   if (err) return res.status(400).json({ error: err });
   try {
-    await run(`UPDATE patients SET nombre=?,apellido=?,dni=?,fecha_nac=?,fecha_th=?,diagnostico=?,provincia=?,medico_referente=?,contacto=?,inmunosupresion=?,actualizado=${NOW} WHERE id=?`,
-      p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion, req.paciente.id);
+    await run(`UPDATE patients SET nombre=?,apellido=?,dni=?,fecha_nac=?,fecha_th=?,etapa=?,diagnostico=?,provincia=?,medico_referente=?,contacto=?,inmunosupresion=?,
+      medicacion_base=?,complicaciones=?,vacunas=?,actualizado=${NOW} WHERE id=?`,
+      p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
+      p.medicacion_base, p.complicaciones, p.vacunas, req.paciente.id);
   } catch (e) {
     if (esDuplicado(e)) return res.status(400).json({ error: 'Ya existe un paciente con ese DNI' });
     throw e;
   }
   await audit(req, 'editar_paciente', 'id=' + req.paciente.id);
-  res.json({ ok: true });
+  res.json({ ok: true, vacunatorio: await pedirVacunatorio(req.paciente.id, p.vacunas, req.user.id) });
 });
 
 // ---------------------------------------------------------------- Controles
@@ -519,6 +539,42 @@ app.put('/api/turnos/:id', async (req, res) => {
   }
   await audit(req, 'turno_' + estado.toLowerCase(), 'id=' + t.id);
   res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- Especialidades en la ciudad de origen
+// Si las vacunas hay que completarlas en origen, se pide turno en el vacunatorio (una sola vez mientras esté pendiente)
+async function pedirVacunatorio(pid, vacunas, uid) {
+  if (vacunas !== 'Completar en ciudad de origen') return false;
+  if (await one("SELECT 1 x FROM especialidades WHERE patient_id=? AND especialidad='Vacunatorio' AND estado IN ('Pendiente','Disponible')", pid)) return false;
+  await run("INSERT INTO especialidades (patient_id,especialidad,nota,solicitado_por) VALUES (?,'Vacunatorio','Completar esquema de vacunas',?)", pid, uid);
+  return true;
+}
+app.post('/api/pacientes/:pid/especialidades', cargarPaciente, async (req, res) => {
+  if (!req.esGarrahan) return res.status(403).json({ error: 'Las especialidades las pide Lazos Garrahan' });
+  const esp = (Array.isArray(req.body.especialidades) ? req.body.especialidades : []).map(x => txt(x, 80)).filter(Boolean).slice(0, 30);
+  if (!esp.length) return res.status(400).json({ error: 'Elegí al menos una especialidad' });
+  for (const e of esp)
+    await run('INSERT INTO especialidades (patient_id,especialidad,nota,solicitado_por) VALUES (?,?,?,?)', req.paciente.id, e, txt(req.body.nota, 1000), req.user.id);
+  await audit(req, 'pedir_especialidades', `paciente=${req.paciente.id} ${esp.join(', ')}`);
+  res.json({ ok: true });
+});
+app.put('/api/especialidades/:id', async (req, res, next) => {
+  const x = await one('SELECT * FROM especialidades WHERE id=?', Number(req.params.id) || 0);
+  if (!x) return res.status(404).json({ error: 'Pedido no encontrado' });
+  req.params.pid = String(x.patient_id);
+  // mismo control de acceso que la ficha del paciente
+  await cargarPaciente(req, res, async () => {
+    const b = req.body;
+    if (!['Disponible', 'No disponible', 'Realizado', 'Cancelado'].includes(b.estado)) return res.status(400).json({ error: 'Estado inválido' });
+    if (b.estado === 'Cancelado' && !req.esGarrahan) return res.status(403).json({ error: 'Solo Lazos Garrahan cancela pedidos' });
+    if (b.fecha_turno && !fechaOk(b.fecha_turno)) return res.status(400).json({ error: 'Fecha inválida' });
+    if (b.estado === 'Disponible')
+      await run(`UPDATE especialidades SET estado='Disponible', fecha_turno=?, respuesta=?, respondido_por=?, actualizado=${NOW} WHERE id=?`, b.fecha_turno || null, txt(b.respuesta, 1000), req.user.id, x.id);
+    else
+      await run(`UPDATE especialidades SET estado=?, respondido_por=?, actualizado=${NOW} WHERE id=?`, b.estado, req.user.id, x.id);
+    await audit(req, 'especialidad_' + b.estado.toLowerCase().replace(' ', '_'), `id=${x.id} ${x.especialidad}`);
+    res.json({ ok: true });
+  });
 });
 
 // ---------------------------------------------------------------- Inicio

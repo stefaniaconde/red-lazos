@@ -151,6 +151,12 @@ body.portada .login .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.25); 
 .simulando { background: #fff4d6; color: #5a4300; padding: .55rem 1.2rem; text-align: center; font-size: .92rem; border-bottom: 1px solid #ecd9a0; }
 .simulando .btn { margin-left: .6rem; }
 .simular { max-width: 1200px; margin: 0 auto; padding: .7rem 1.2rem 0; text-align: right; }
+.b-pre { background: #f3e8ff; color: #6b21a8; }
+.b-pendiente { background: var(--naranja-claro); color: var(--naranja); }
+.b-disponible { background: var(--azul-claro); color: var(--azul); }
+.b-nodisponible { background: var(--rojo-claro); color: var(--rojo); }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: .45rem .8rem; }
+.datos div span.badge { display: inline-block; }
 
 #b-print { display: none; }
 .pie { max-width: 1200px; margin: 0 auto; padding: 0 1.2rem 1.5rem; font-size: .82rem; color: var(--gris); }
@@ -237,7 +243,10 @@ const STORE = (() => {
   function validarPaciente(b) {
     const p = {
       nombre: txt(b.nombre, 100), apellido: txt(b.apellido, 100), dni: txt(b.dni, 20).replace(/[.\s]/g, ''),
-      fecha_nac: txt(b.fecha_nac, 10), fecha_th: txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
+      fecha_nac: txt(b.fecha_nac, 10), etapa: b.etapa === 'Pre-trasplante' ? 'Pre-trasplante' : 'Post-trasplante',
+      fecha_th: b.etapa === 'Pre-trasplante' ? '' : txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
+      medicacion_base: txt(b.medicacion_base, 2000), complicaciones: txt(b.complicaciones, 2000),
+      vacunas: ['Completo', 'Completar en ciudad de origen'].includes(b.vacunas) ? b.vacunas : '',
       provincia: txt(b.provincia, 50), medico_referente: txt(b.medico_referente, 200), contacto: txt(b.contacto, 300),
       inmunosupresion: (Array.isArray(b.inmunosupresion) ? b.inmunosupresion : []).filter(x => x && CAT.DROGAS_IS.includes(x.droga)).slice(0, 10)
         .map(x => { const o = { droga: x.droga, dosis: txt(x.dosis, 200) }; if (x.droga === 'Otro') o.detalle = txt(x.detalle, 100); return o; })
@@ -245,8 +254,10 @@ const STORE = (() => {
     if (!p.nombre || !p.apellido) err(400, 'Nombre y apellido son obligatorios');
     if (!/^[0-9A-Za-z-]{5,20}$/.test(p.dni)) err(400, 'DNI / documento inválido');
     if (!fechaOk(p.fecha_nac)) err(400, 'Fecha de nacimiento inválida');
-    if (!fechaOk(p.fecha_th)) err(400, 'Fecha de trasplante inválida');
-    if (p.fecha_th < p.fecha_nac) err(400, 'La fecha de trasplante es anterior al nacimiento');
+    if (p.etapa === 'Post-trasplante') {
+      if (!fechaOk(p.fecha_th)) err(400, 'Fecha de trasplante inválida');
+      if (p.fecha_th < p.fecha_nac) err(400, 'La fecha de trasplante es anterior al nacimiento');
+    }
     if (!CAT.JURISDICCIONES.includes(p.provincia)) err(400, 'Elegí la provincia / país de seguimiento');
     return p;
   }
@@ -266,6 +277,15 @@ const STORE = (() => {
   async function dniLibre(dni, salvoId) {
     const mismos = await deUno('pacientes', 'dni', dni);
     if (mismos.some(p => p.id !== salvoId)) err(400, 'Ya existe un paciente con ese DNI');
+  }
+  // Si las vacunas hay que completarlas en origen, se pide turno en el vacunatorio (una sola vez mientras esté pendiente)
+  async function pedirVacunatorio(pid, vacunas) {
+    if (vacunas !== 'Completar en ciudad de origen') return false;
+    const ya = (await deUno('especialidades', 'patient_id', pid)).some(x => x.especialidad === 'Vacunatorio' && ['Pendiente', 'Disponible'].includes(x.estado));
+    if (ya) return false;
+    await nuevo('especialidades', { patient_id: pid, especialidad: 'Vacunatorio', nota: 'Completar esquema de vacunas', estado: 'Pendiente',
+      fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
+    return true;
   }
   async function getP(pid) {
     const p = await leer('pacientes', pid); if (!p) err(404, 'Paciente no encontrado');
@@ -313,7 +333,7 @@ const STORE = (() => {
       if (prov) b.provincia = me.centro;
       const p = validarPaciente(b); await dniLibre(p.dni);
       const id = await nuevo('pacientes', Object.assign(p, { creado_por: me.id, creado: ahora() }));
-      return { ok: true, id };
+      return { ok: true, id, vacunatorio: await pedirVacunatorio(id, p.vacunas) };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)$/))) {
       const p = await getP(m[1]);
@@ -321,17 +341,38 @@ const STORE = (() => {
         if (prov) b.provincia = p.provincia;
         const n = validarPaciente(b); await dniLibre(n.dni, p.id);
         await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
-        return { ok: true };
+        return { ok: true, vacunatorio: await pedirVacunatorio(p.id, n.vacunas) };
       }
-      const [controles, intercurrencias, turnos, medicos] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos')]);
+      const [controles, intercurrencias, turnos, medicos, especialidades] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id)]);
       const ns = await nombres([...controles.map(c => c.cargado_por), ...intercurrencias.map(i => i.cargado_por), ...turnos.map(t => t.solicitado_por), ...turnos.map(t => t.gestionado_por)]);
       const nom = id => ns[id] || '';
       return {
         paciente: p,
+        especialidades: especialidades.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')),
         controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
         intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
         turnos: turnos.filter(t => !prov || t.medico_id === me.medico_id).sort((a, b) => b.creado.localeCompare(a.creado)).map(t => conMedico(Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni }), medicos))
       };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/especialidades$/))) {
+      if (prov) err(403, 'Las especialidades las pide Lazos Garrahan');
+      const p = await getP(m[1]);
+      const esp = (Array.isArray(b.especialidades) ? b.especialidades : []).map(x => txt(x, 80)).filter(Boolean).slice(0, 30);
+      if (!esp.length) err(400, 'Elegí al menos una especialidad');
+      for (const e of esp) await nuevo('especialidades', { patient_id: p.id, especialidad: e, nota: txt(b.nota, 1000), estado: 'Pendiente',
+        fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
+      return { ok: true };
+    }
+    if ((m = path.match(/^\/especialidades\/([\w-]+)$/))) {
+      const x = await leer('especialidades', m[1]); if (!x) err(404, 'Pedido no encontrado');
+      await getP(x.patient_id);
+      if (!['Disponible', 'No disponible', 'Realizado', 'Cancelado'].includes(b.estado)) err(400, 'Estado inválido');
+      if (b.estado === 'Cancelado' && prov) err(403, 'Solo Lazos Garrahan cancela pedidos');
+      if (b.fecha_turno && !fechaOk(b.fecha_turno)) err(400, 'Fecha inválida');
+      Object.assign(x, { estado: b.estado, respondido_por: me.id, actualizado: ahora() });
+      if (b.estado === 'Disponible') Object.assign(x, { fecha_turno: b.fecha_turno || null, respuesta: txt(b.respuesta, 1000) });
+      await guardar('especialidades', x.id, x);
+      return { ok: true };
     }
     if (prov) { b.origen = 'Provincia'; b.centro = me.centro; }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles$/))) {
@@ -516,6 +557,13 @@ const LAB = [
 const ECO = [['arteria_hepatica', 'Arteria hepática'], ['vena_porta', 'Vena porta'], ['vsh', 'Venas suprahepáticas (VSH)'], ['via_biliar', 'Vía biliar'], ['liquido_libre', 'Líquido libre'], ['bazo', 'Bazo']];
 const isTexto = lista => (lista || []).map(x => `${x.droga === 'Otro' && x.detalle ? x.detalle : x.droga}${x.dosis ? ' — ' + x.dosis : ''}`);
 
+// ============================================================ Datos generales del paciente y especialidades
+const ETAPAS = ['Post-trasplante', 'Pre-trasplante'];
+const VACUNAS = ['Completo', 'Completar en ciudad de origen'];
+const ESPECIALIDADES = ['Odontología', 'Oftalmología', 'Psicología', 'Psiquiatría', 'Nutrición', 'Fonoaudiología', 'Kinesiología',
+  'Cardiología', 'Nefrología', 'Neurología', 'Endocrinología', 'Dermatología', 'Ginecología', 'Trabajo social', 'Vacunatorio'];
+const esPre = p => p.etapa === 'Pre-trasplante';
+
 // ============================================================ Navegación
 function renderNav() {
   const top = $('#topbar');
@@ -651,7 +699,7 @@ async function vistaPacientes() {
       <div class="tabla-scroll"><table><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Fecha TH</th><th>Tiempo post-TH</th><th>Seguimiento</th><th>Inmunosupresión</th><th>Último control</th><th>Turnos</th></tr></thead><tbody>
       ${ps.map(p => `<tr class="clic" data-id="${p.id}">
         <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}</td><td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
-        <td>${fmt(p.fecha_th)}</td><td class="nw">${edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
+        <td>${esPre(p) ? '<span class="badge b-pre">Pre-TH</span>' : fmt(p.fecha_th)}</td><td class="nw">${esPre(p) ? '—' : edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
         <td>${isTexto(p.inmunosupresion).map(esc).join('<br>')}</td>
         <td>${p.ultimo_control ? fmt(p.ultimo_control) : '<span class="muted">—</span>'}</td>
         <td>${p.turnos_pendientes ? `<span class="badge b-asignado">${p.turnos_pendientes} turno(s)</span>` : ''}</td>
@@ -676,7 +724,8 @@ async function vistaFormPaciente(id) {
         <div><label>Fecha de nacimiento * <span id="edad" class="unidad"></span></label><input name="fecha_nac" type="date" required max="${hoy()}" value="${esc(p.fecha_nac)}"></div>
       </div></fieldset>
       <fieldset class="grupo"><legend>Trasplante y seguimiento</legend><div class="grid">
-        <div><label>Fecha del trasplante hepático *</label><input name="fecha_th" type="date" required max="${hoy()}" value="${esc(p.fecha_th)}"></div>
+        <div><label>Etapa *</label><select name="etapa" id="etapa">${opciones(ETAPAS, p.etapa || 'Post-trasplante')}</select></div>
+        <div id="c-fth"><label>Fecha del trasplante hepático *</label><input name="fecha_th" type="date" max="${hoy()}" value="${esc(p.fecha_th)}"></div>
         <div><label>Diagnóstico de base</label><input name="diagnostico" value="${esc(p.diagnostico)}" placeholder="Ej: atresia de vías biliares"></div>
         <div><label>Provincia / país de seguimiento *</label>
           ${ME.esGarrahan ? `<select name="provincia" required><option value="">Seleccionar…</option>${opciones(CAT.JURISDICCIONES, p.provincia)}</select>`
@@ -691,8 +740,16 @@ async function vistaFormPaciente(id) {
           <input type="text" data-dosis="${i}" placeholder="Dosis y frecuencia (ej: 1 mg c/12 h)" value="${esc(isMap[d] && isMap[d].dosis)}">
         </div>`).join('')}
       </fieldset>
+      <fieldset class="grupo"><legend>Otros datos</legend><div class="grid">
+        <div class="ancho"><label>Medicación de base (además de la inmunosupresión)</label><textarea name="medicacion_base" placeholder="Ej: ácido ursodesoxicólico 150 mg c/12 h, vitamina D…">${esc(p.medicacion_base)}</textarea></div>
+        <div class="ancho"><label>Complicaciones (si tuvo, ¿cuáles?)</label><textarea name="complicaciones" placeholder="Ej: estenosis biliar 2021, PTLD…">${esc(p.complicaciones)}</textarea></div>
+        <div><label>Esquema de vacunas</label><select name="vacunas"><option value="">Sin dato</option>${opciones(VACUNAS, p.vacunas)}</select></div>
+      </div><p class="muted">Si elegís “Completar en ciudad de origen”, se pide automáticamente turno en el vacunatorio (pestaña Especialidades).</p></fieldset>
       <div class="acciones"><button class="btn" type="submit">Guardar</button><a class="btn sec" href="${id ? '#/paciente/' + id : '#/pacientes'}">Cancelar</a></div>
     </form>`;
+  const et = $('#etapa'), fth = $('[name=fecha_th]');
+  const updEtapa = () => { const pre = et.value === 'Pre-trasplante'; $('#c-fth').classList.toggle('hidden', pre); fth.required = !pre; };
+  et.onchange = updEtapa; updEtapa();
   const fn = $('[name=fecha_nac]'), upd = () => $('#edad').textContent = fn.value ? '(' + edad(fn.value) + ')' : '';
   fn.oninput = upd; upd();
   $('#f').onsubmit = async e => {
@@ -704,8 +761,10 @@ async function vistaFormPaciente(id) {
       return { droga, dosis: document.querySelector(`[data-dosis="${i}"]`).value, detalle: det ? det.value : undefined };
     }).filter(Boolean);
     try {
+      if (d.etapa === 'Pre-trasplante') d.fecha_th = '';
       const r = await api(id ? 'PUT' : 'POST', '/pacientes' + (id ? '/' + id : ''), d);
-      toast('Paciente guardado'); R.hash = '#/paciente/' + (id || r.id);
+      toast(r.vacunatorio ? 'Paciente guardado. Se pidió turno en el vacunatorio.' : 'Paciente guardado');
+      R.hash = '#/paciente/' + (id || r.id);
     } catch (err) { mostrarError(e.target, err); }
   };
 }
@@ -713,12 +772,13 @@ async function vistaFormPaciente(id) {
 // ============================================================ Ficha del paciente
 async function vistaPaciente(id, tab) {
   tab = tab || 'evolucion';
-  const { paciente: p, controles, turnos } = await api('GET', '/pacientes/' + id);
+  const { paciente: p, controles, turnos, especialidades = [] } = await api('GET', '/pacientes/' + id);
   const pend = turnos.filter(t => ['Solicitado', 'Confirmado'].includes(t.estado)).length;
+  const pendEsp = especialidades.filter(x => ['Pendiente', 'Disponible'].includes(x.estado)).length;
   $('#app').innerHTML = `
     <div class="card">
       <div class="fila"><div><h1>${esc(p.apellido)}, ${esc(p.nombre)}</h1>
-        <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span></div>
+        <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span> <span class="badge ${esPre(p) ? 'b-pre' : 'b-asignado'}">${esc(p.etapa || 'Post-trasplante')}</span></div>
         <div class="acciones">
           <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
           ${ME.esGarrahan ? '<button class="btn sec" id="b-turno">Solicitar turno</button>' : ''}
@@ -727,16 +787,19 @@ async function vistaPaciente(id, tab) {
         </div></div>
       <div class="datos">
         <div><span>Fecha de nacimiento</span>${fmt(p.fecha_nac)}</div>
-        <div><span>Fecha de trasplante</span>${fmt(p.fecha_th)} (${edad(p.fecha_th)} post-TH; edad al TH ${edad(p.fecha_nac, p.fecha_th)})</div>
+        <div><span>Fecha de trasplante</span>${esPre(p) ? 'Pre-trasplante (todavía no trasplantado)' : `${fmt(p.fecha_th)} (${edad(p.fecha_th)} post-TH; edad al TH ${edad(p.fecha_nac, p.fecha_th)})`}</div>
         <div><span>Diagnóstico de base</span>${esc(p.diagnostico) || '—'}</div>
         <div><span>Médico/a referente</span>${esc(p.medico_referente) || '—'}</div>
         <div><span>Contacto</span>${esc(p.contacto) || '—'}</div>
         <div><span>Inmunosupresión actual</span>${isTexto(p.inmunosupresion).map(esc).join('<br>') || '—'}</div>
+        <div><span>Medicación de base</span>${esc(p.medicacion_base) || '—'}</div>
+        <div><span>Complicaciones</span>${esc(p.complicaciones) || 'Sin complicaciones registradas'}</div>
+        <div><span>Esquema de vacunas</span>${p.vacunas === 'Completo' ? '<span class="badge b-realizado">Completo</span>' : p.vacunas ? `<span class="badge b-solicitado">${esc(p.vacunas)}</span>` : '—'}</div>
         <div><span>Último control en provincia</span>${(() => { const u = controles.find(c => c.origen === 'Provincia'); return u ? `<b>${fmt(u.fecha)}</b> · ${esc(u.centro)} <span class="muted">(${u.fecha === hoy() ? "hoy" : "hace " + edad(u.fecha, hoy())})</span>` : 'Sin controles en provincia'; })()}</div>
       </div>
     </div>
     <div class="tabs">
-      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['turnos', `Turnos (${pend} pendientes)`]]
+      ${[['evolucion', 'Evolución'], ['controles', `Controles (${controles.length})`], ['turnos', `Turnos (${pend} pendientes)`], ['especialidades', `Especialidades (${pendEsp} pendientes)`]]
         .map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'activo' : ''}">${t}</button>`).join('')}
     </div>
     <div id="panel"></div>`;
@@ -758,11 +821,61 @@ async function vistaPaciente(id, tab) {
   }
   if (tab === 'turnos') panel.innerHTML = tablaTurnos(turnos, false);
   if (tab === 'turnos') enlazarTurnos(panel, () => vistaPaciente(id, 'turnos'), turnos, p);
+  if (tab === 'especialidades') panelEspecialidades(panel, p, especialidades, () => vistaPaciente(id, 'especialidades'));
   if (AVISO) {
     const c = AVISO; AVISO = null;
     modal(`<h2>Control guardado</h2><p>Avisale al equipo de Lazos que cargaste este control:</p>
       <div class="acciones mt">${botonWpp(p, c)}<button class="btn sec" data-cerrar>Ahora no</button></div>`);
   }
+}
+
+// ============================================================ Especialidades en la ciudad de origen
+function panelEspecialidades(panel, p, lista, recargar) {
+  const filas = lista.map(x => `<tr>
+    <td><b>${esc(x.especialidad)}</b>${x.nota ? `<br><span class="muted">${esc(x.nota)}</span>` : ''}<br><span class="muted">Pedido el ${fmt(x.creado)}</span></td>
+    <td>${x.estado === 'Pendiente' ? '<span class="muted">Sin respuesta</span>' : x.estado === 'No disponible' ? '<span class="badge b-urgente">No hay</span>' : x.estado === 'Cancelado' ? '—' : '<span class="badge b-realizado">Sí hay</span>'}</td>
+    <td>${x.fecha_turno ? `<b class="nw">${fmt(x.fecha_turno)}</b>` : ''}${x.respuesta ? `<br>${esc(x.respuesta)}` : ''}</td>
+    <td>${badge(x.estado)}</td>
+    <td class="noprint"><div class="acciones">
+      ${x.estado === 'Pendiente' ? `<button class="btn chico verde" data-hay="${esc(x.id)}">Hay en la provincia</button><button class="btn chico peligro" data-nohay="${esc(x.id)}">No hay</button>` : ''}
+      ${x.estado === 'Disponible' ? `<button class="btn chico" data-hay="${esc(x.id)}">${x.fecha_turno ? 'Cambiar turno' : 'Cargar turno'}</button><button class="btn chico verde" data-esp="Realizado" data-id="${esc(x.id)}">Realizado</button>` : ''}
+      ${ME.esGarrahan && ['Pendiente', 'Disponible'].includes(x.estado) ? `<button class="btn chico sec" data-esp="Cancelado" data-id="${esc(x.id)}">Cancelar</button>` : ''}
+    </div></td></tr>`).join('');
+  panel.innerHTML = `${ME.esGarrahan ? '<div class="acciones"><button class="btn" id="esp-pedir">+ Pedir especialidades</button></div>' : ''}
+    <p class="muted mt">Especialidades que el paciente necesita en su ciudad de origen. El médico de la provincia indica si hay o no y, si hay, la fecha del turno.</p>
+    ${lista.length ? `<div class="tabla-scroll"><table class="stack"><thead><tr><th>Especialidad</th><th>¿Hay en la provincia?</th><th>Turno</th><th>Estado</th><th class="noprint"></th></tr></thead><tbody>${filas}</tbody></table></div>`
+      : '<div class="card muted">Todavía no se pidieron especialidades.</div>'}`;
+  const actualizar = async (idEsp, datos) => { try { await api('PUT', '/especialidades/' + idEsp, datos); cerrarModal(); toast('Actualizado'); recargar(); } catch (e) { alert(e.message); } };
+  panel.querySelectorAll('[data-nohay]').forEach(b => b.onclick = async () => {
+    if (await confirmar('¿Confirmás que esa especialidad no está disponible en la provincia?')) actualizar(b.dataset.nohay, { estado: 'No disponible' });
+  });
+  panel.querySelectorAll('[data-esp]').forEach(b => b.onclick = async () => {
+    if (b.dataset.esp === 'Cancelado' && !await confirmar('¿Cancelar este pedido?')) return;
+    actualizar(b.dataset.id, { estado: b.dataset.esp });
+  });
+  panel.querySelectorAll('[data-hay]').forEach(b => b.onclick = () => {
+    const x = lista.find(y => String(y.id) === b.dataset.hay);
+    modal(`<h2>${esc(x.especialidad)}: hay en la provincia</h2><p class="muted">Si ya tiene turno, cargá la fecha. Si no, dejala vacía y completala después.</p><form id="fm">
+      <div><label>Fecha del turno</label><input type="date" name="fecha_turno" value="${esc(x.fecha_turno || '')}"></div>
+      <div class="mt"><label>Dónde / observaciones</label><textarea name="respuesta" placeholder="Ej: Hospital de Niños, consultorio de odontología">${esc(x.respuesta || '')}</textarea></div>
+      <div class="acciones mt"><button class="btn" type="submit">Guardar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+    $('#fm').onsubmit = e => { e.preventDefault(); actualizar(x.id, { estado: 'Disponible', ...formData(e.target) }); };
+  });
+  if ($('#esp-pedir')) $('#esp-pedir').onclick = () => {
+    modal(`<h2>Pedir especialidades</h2><p class="muted">${esc(p.apellido)}, ${esc(p.nombre)} · ${esc(p.provincia)}</p><form id="fm">
+      <div class="checks">${ESPECIALIDADES.map((e, i) => `<label class="chk-linea"><input type="checkbox" name="esp" value="${esc(e)}"> ${esc(e)}</label>`).join('')}</div>
+      <div class="mt"><label>Otra</label><input name="otra" placeholder="Escribí otra especialidad"></div>
+      <div class="mt"><label>Comentario para el médico</label><textarea name="nota" placeholder="Ej: control odontológico previo a…"></textarea></div>
+      <div class="acciones mt"><button class="btn" type="submit">Pedir</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+    $('#fm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, esp = [...f.querySelectorAll('[name=esp]:checked')].map(x => x.value);
+      if (f.elements.otra.value.trim()) esp.push(f.elements.otra.value.trim());
+      if (!esp.length) return mostrarError(f, new Error('Elegí al menos una especialidad'));
+      try { await api('POST', `/pacientes/${p.id}/especialidades`, { especialidades: esp, nota: f.elements.nota.value }); cerrarModal(); toast('Pedido enviado'); recargar(); }
+      catch (err) { mostrarError(f, err); }
+    };
+  };
 }
 
 function detalleControl(c) {

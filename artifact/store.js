@@ -68,7 +68,10 @@ const STORE = (() => {
   function validarPaciente(b) {
     const p = {
       nombre: txt(b.nombre, 100), apellido: txt(b.apellido, 100), dni: txt(b.dni, 20).replace(/[.\s]/g, ''),
-      fecha_nac: txt(b.fecha_nac, 10), fecha_th: txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
+      fecha_nac: txt(b.fecha_nac, 10), etapa: b.etapa === 'Pre-trasplante' ? 'Pre-trasplante' : 'Post-trasplante',
+      fecha_th: b.etapa === 'Pre-trasplante' ? '' : txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
+      medicacion_base: txt(b.medicacion_base, 2000), complicaciones: txt(b.complicaciones, 2000),
+      vacunas: ['Completo', 'Completar en ciudad de origen'].includes(b.vacunas) ? b.vacunas : '',
       provincia: txt(b.provincia, 50), medico_referente: txt(b.medico_referente, 200), contacto: txt(b.contacto, 300),
       inmunosupresion: (Array.isArray(b.inmunosupresion) ? b.inmunosupresion : []).filter(x => x && CAT.DROGAS_IS.includes(x.droga)).slice(0, 10)
         .map(x => { const o = { droga: x.droga, dosis: txt(x.dosis, 200) }; if (x.droga === 'Otro') o.detalle = txt(x.detalle, 100); return o; })
@@ -76,8 +79,10 @@ const STORE = (() => {
     if (!p.nombre || !p.apellido) err(400, 'Nombre y apellido son obligatorios');
     if (!/^[0-9A-Za-z-]{5,20}$/.test(p.dni)) err(400, 'DNI / documento inválido');
     if (!fechaOk(p.fecha_nac)) err(400, 'Fecha de nacimiento inválida');
-    if (!fechaOk(p.fecha_th)) err(400, 'Fecha de trasplante inválida');
-    if (p.fecha_th < p.fecha_nac) err(400, 'La fecha de trasplante es anterior al nacimiento');
+    if (p.etapa === 'Post-trasplante') {
+      if (!fechaOk(p.fecha_th)) err(400, 'Fecha de trasplante inválida');
+      if (p.fecha_th < p.fecha_nac) err(400, 'La fecha de trasplante es anterior al nacimiento');
+    }
     if (!CAT.JURISDICCIONES.includes(p.provincia)) err(400, 'Elegí la provincia / país de seguimiento');
     return p;
   }
@@ -97,6 +102,15 @@ const STORE = (() => {
   async function dniLibre(dni, salvoId) {
     const mismos = await deUno('pacientes', 'dni', dni);
     if (mismos.some(p => p.id !== salvoId)) err(400, 'Ya existe un paciente con ese DNI');
+  }
+  // Si las vacunas hay que completarlas en origen, se pide turno en el vacunatorio (una sola vez mientras esté pendiente)
+  async function pedirVacunatorio(pid, vacunas) {
+    if (vacunas !== 'Completar en ciudad de origen') return false;
+    const ya = (await deUno('especialidades', 'patient_id', pid)).some(x => x.especialidad === 'Vacunatorio' && ['Pendiente', 'Disponible'].includes(x.estado));
+    if (ya) return false;
+    await nuevo('especialidades', { patient_id: pid, especialidad: 'Vacunatorio', nota: 'Completar esquema de vacunas', estado: 'Pendiente',
+      fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
+    return true;
   }
   async function getP(pid) {
     const p = await leer('pacientes', pid); if (!p) err(404, 'Paciente no encontrado');
@@ -144,7 +158,7 @@ const STORE = (() => {
       if (prov) b.provincia = me.centro;
       const p = validarPaciente(b); await dniLibre(p.dni);
       const id = await nuevo('pacientes', Object.assign(p, { creado_por: me.id, creado: ahora() }));
-      return { ok: true, id };
+      return { ok: true, id, vacunatorio: await pedirVacunatorio(id, p.vacunas) };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)$/))) {
       const p = await getP(m[1]);
@@ -152,17 +166,38 @@ const STORE = (() => {
         if (prov) b.provincia = p.provincia;
         const n = validarPaciente(b); await dniLibre(n.dni, p.id);
         await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
-        return { ok: true };
+        return { ok: true, vacunatorio: await pedirVacunatorio(p.id, n.vacunas) };
       }
-      const [controles, intercurrencias, turnos, medicos] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos')]);
+      const [controles, intercurrencias, turnos, medicos, especialidades] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id)]);
       const ns = await nombres([...controles.map(c => c.cargado_por), ...intercurrencias.map(i => i.cargado_por), ...turnos.map(t => t.solicitado_por), ...turnos.map(t => t.gestionado_por)]);
       const nom = id => ns[id] || '';
       return {
         paciente: p,
+        especialidades: especialidades.sort((a, b) => (b.creado || '').localeCompare(a.creado || '')),
         controles: controles.sort(porFecha).map(c => Object.assign({ lab: {}, eco: {} }, c, { cargado_por_nombre: nom(c.cargado_por) })),
         intercurrencias: intercurrencias.sort(porFecha).map(i => Object.assign({}, i, { cargado_por_nombre: nom(i.cargado_por) })),
         turnos: turnos.filter(t => !prov || t.medico_id === me.medico_id).sort((a, b) => b.creado.localeCompare(a.creado)).map(t => conMedico(Object.assign({}, t, { nombre: p.nombre, apellido: p.apellido, dni: p.dni }), medicos))
       };
+    }
+    if ((m = path.match(/^\/pacientes\/([\w-]+)\/especialidades$/))) {
+      if (prov) err(403, 'Las especialidades las pide Lazos Garrahan');
+      const p = await getP(m[1]);
+      const esp = (Array.isArray(b.especialidades) ? b.especialidades : []).map(x => txt(x, 80)).filter(Boolean).slice(0, 30);
+      if (!esp.length) err(400, 'Elegí al menos una especialidad');
+      for (const e of esp) await nuevo('especialidades', { patient_id: p.id, especialidad: e, nota: txt(b.nota, 1000), estado: 'Pendiente',
+        fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
+      return { ok: true };
+    }
+    if ((m = path.match(/^\/especialidades\/([\w-]+)$/))) {
+      const x = await leer('especialidades', m[1]); if (!x) err(404, 'Pedido no encontrado');
+      await getP(x.patient_id);
+      if (!['Disponible', 'No disponible', 'Realizado', 'Cancelado'].includes(b.estado)) err(400, 'Estado inválido');
+      if (b.estado === 'Cancelado' && prov) err(403, 'Solo Lazos Garrahan cancela pedidos');
+      if (b.fecha_turno && !fechaOk(b.fecha_turno)) err(400, 'Fecha inválida');
+      Object.assign(x, { estado: b.estado, respondido_por: me.id, actualizado: ahora() });
+      if (b.estado === 'Disponible') Object.assign(x, { fecha_turno: b.fecha_turno || null, respuesta: txt(b.respuesta, 1000) });
+      await guardar('especialidades', x.id, x);
+      return { ok: true };
     }
     if (prov) { b.origen = 'Provincia'; b.centro = me.centro; }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles$/))) {

@@ -12,9 +12,10 @@ Hospital Garrahan + provincias argentinas + Paraguay.
 | **Lazos Garrahan** (un único usuario de coordinación) | Ve todos los pacientes, pide turnos a los médicos de la red, aprueba o da de baja usuarios y ve la auditoría |
 | **Médico/a de la red** (provincias y Paraguay) | Se registra solo (nombre, apellido, centro de atención, provincia, cobertura pública/privada, especialidad, teléfono y mail). Entra recién cuando Lazos Garrahan lo aprueba. Ve los pacientes de su provincia y los que tienen turnos pedidos a él; carga pacientes y controles y confirma turnos |
 
-**Paciente:** nombre, apellido, DNI, fecha de nacimiento (la edad se calcula sola), fecha del TH (se muestra el tiempo post-TH),
+**Paciente:** etapa (pre o post-trasplante), nombre, apellido, DNI, fecha de nacimiento (la edad se calcula sola), fecha del TH (se muestra el tiempo post-TH),
 diagnóstico de base, provincia/país de seguimiento, médico referente, contacto e **inmunosupresión actual** (tacrolimus,
-ciclosporina, micofenolato, everolimus, sirolimus, corticoides, otro; con la dosis de cada uno).
+ciclosporina, micofenolato, everolimus, sirolimus, corticoides, otro; con la dosis de cada uno), medicación de base,
+complicaciones y esquema de vacunas.
 
 **Controles:** cada control queda marcado automáticamente como **Garrahan** o **Provincia** según quién lo carga.
 - Laboratorio con valores: hepatograma (BT, BD, GOT, GPT, FAL, **GGT**, RIN), albúmina, hemograma, función renal,
@@ -25,6 +26,9 @@ ciclosporina, micofenolato, everolimus, sirolimus, corticoides, otro; con la dos
 
 **Aviso por WhatsApp:** al guardar un control de provincia aparece el botón "Avisar a Lazos por WhatsApp", que abre
 WhatsApp con el mensaje listo para el número de la coordinación (se cambia en `WPP_LAZOS`, en `public/app.js`).
+
+**Especialidades en la ciudad de origen:** Lazos pide odontología, oftalmología, psicología, psiquiatría, etc.; el médico de la
+provincia responde si hay o no y, si hay, la fecha del turno. Si el esquema de vacunas se completa en origen, se pide solo el vacunatorio.
 
 **Turnos:** Lazos Garrahan elige provincia y médico registrado, indica si es de seguimiento o control por intercurrencia,
 qué se le pide, observaciones y una fecha aproximada (por ejemplo, "primera quincena de enero 2027"). El médico lo ve en
