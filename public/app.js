@@ -312,7 +312,7 @@ async function vistaPaciente(id, tab) {
         <span class="muted">DNI ${esc(p.dni)} · ${edad(p.fecha_nac)} · Seguimiento: ${esc(p.provincia)}</span> <span class="badge ${esPre(p) ? 'b-pre' : 'b-asignado'}">${esc(p.etapa || 'Post-trasplante')}</span></div>
         <div class="acciones">
           ${ME.esGarrahan ? `
-          <label class="btn" for="res-archivo">+ Subir resumen PDF</label><input type="file" id="res-archivo" accept="application/pdf" class="hidden">
+          <label class="btn" for="res-archivo">Cargar PDF</label><input type="file" id="res-archivo" accept="application/pdf" class="hidden">
           <button class="btn sec" id="b-turno">Solicitar turno</button>
           <a class="btn sec" href="#/paciente/${id}/editar">Editar datos</a>` : `
           <a class="btn" href="#/paciente/${id}/control">+ Nuevo control</a>
@@ -320,7 +320,7 @@ async function vistaPaciente(id, tab) {
           <button class="btn verde" id="b-resumen">Pedir resumen del último control</button>
           <button class="btn sec" id="b-biblio">Bibliografía Lazos</button>`}
         </div></div>
-      ${resPend ? `<div class="aviso">${ME.esGarrahan ? `<b>${esc(resPend.medico_nombre || 'El médico')}</b> pidió el resumen del último control el ${fmt(resPend.creado)}. Subilo con “+ Subir resumen PDF”.` : `Pediste el resumen del último control el ${fmt(resPend.creado)}. Lazos lo va a subir a “Documentos”.`}</div>`
+      ${resPend ? `<div class="aviso">${ME.esGarrahan ? `<b>${esc(resPend.medico_nombre || 'El médico')}</b> pidió el resumen del último control el ${fmt(resPend.creado)}. Subilo con “Cargar PDF”.` : `Pediste el resumen del último control el ${fmt(resPend.creado)}. Lazos lo va a subir a “Documentos”.`}</div>`
         : (!ME.esGarrahan && resUlt ? `<div class="ok">El resumen que pediste ya está en <a href="#/paciente/${id}/documentos">Documentos</a>.</div>` : '')}
       <div class="datos">
         <div><span>Fecha de nacimiento</span>${fmt(p.fecha_nac)}</div>
@@ -554,7 +554,7 @@ function detalleControl(c) {
 }
 
 function tablaEvolucion(controles) {
-  if (!controles.length) return '<div class="card muted">Todavía no hay controles. Use “+ Nuevo control” para cargar el primero.</div>';
+  if (!controles.length) return `<div class="card muted">Todavía no hay controles.${ME.esGarrahan ? ' Los cargan los médicos referentes.' : ' Usá “+ Nuevo control” para cargar el primero.'}</div>`;
   const cols = controles.slice(0, 30); // más recientes primero
   let filas = '';
   for (const [grupo, campos] of LAB) {

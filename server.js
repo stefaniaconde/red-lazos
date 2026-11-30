@@ -466,6 +466,7 @@ function leerControl(b) {
   return [null, { fecha: b.fecha, lab: JSON.stringify(lab), eco: JSON.stringify(eco), observaciones: txt(b.observaciones, 3000) }];
 }
 app.post('/api/pacientes/:pid/controles', cargarPaciente, async (req, res) => {
+  if (req.esGarrahan) return res.status(403).json({ error: 'Los controles los cargan los médicos referentes' });
   const [err, c] = leerControl(req.body);
   if (err) return res.status(400).json({ error: err });
   const r = await run('INSERT INTO controles (patient_id,fecha,origen,centro,lab,eco,observaciones,cargado_por) VALUES (?,?,?,?,?,?,?,?) RETURNING id',

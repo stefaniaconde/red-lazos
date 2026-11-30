@@ -227,6 +227,7 @@ const STORE = (() => {
     }
     if (prov) { b.origen = 'Provincia'; b.centro = me.centro; }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles$/))) {
+      if (!prov) err(403, 'Los controles los cargan los médicos referentes');
       const p = await getP(m[1]); const c = leerControl(b);
       await nuevo('controles', Object.assign(c, { patient_id: p.id, cargado_por: me.id, creado: ahora() }));
       return { ok: true };
