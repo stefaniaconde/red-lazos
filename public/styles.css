@@ -176,3 +176,46 @@ label.btn { display: inline-block; margin: 0; color: #fff; }
   border-radius: 99px; background: #fff; color: var(--rojo); font-size: .78rem; font-weight: 700; text-align: center; }
 nav a.con-pedidos { background: var(--rojo); }
 nav a.con-pedidos:hover, nav a.con-pedidos.activo { background: #8f1d17; }
+
+/* Agenda de turnos del médico (estilo calendario) */
+.agenda-barra { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.agenda-barra h2 { margin: 0 0 0 .5rem; font-size: 1.2rem; font-weight: 500; }
+.ag-flecha { font-size: 1.3rem; line-height: 1; padding: .35rem .8rem; }
+.agenda-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 1rem; margin-top: .8rem; align-items: start; }
+.agenda-scroll { overflow-x: auto; background: #fff; border: 1px solid var(--borde); border-radius: 10px; }
+.cal { display: grid; grid-template-columns: 56px repeat(5, minmax(110px, 1fr)); min-width: 640px; }
+.cal-esq { border-bottom: 1px solid var(--borde); }
+.cal-dia-cab { text-align: center; padding: .5rem 0 .4rem; border-bottom: 1px solid var(--borde); border-left: 1px solid var(--borde); }
+.cal-dia-cab span { display: block; font-size: .75rem; text-transform: uppercase; color: var(--gris); letter-spacing: .04em; }
+.cal-dia-cab b { display: inline-flex; width: 2.1rem; height: 2.1rem; align-items: center; justify-content: center; border-radius: 50%; font-size: 1.25rem; font-weight: 500; }
+.cal-dia-cab.hoy span { color: var(--azul); }
+.cal-dia-cab.hoy b { background: var(--azul); color: #fff; }
+.cal-horas div { height: var(--alto); font-size: .72rem; color: var(--gris); text-align: right; padding-right: .45rem; transform: translateY(-.5em); }
+.cal-col { position: relative; border-left: 1px solid var(--borde); }
+.cal-col.hoy { background: #f6faff; }
+.slot { height: var(--alto); border-top: 1px solid #e6ebef; cursor: pointer; }
+.slot.media { border-top: 1px dashed #f0f2f4; }
+.slot:hover { background: rgba(31, 95, 139, .06); }
+.ev { position: absolute; z-index: 2; border: 0; border-radius: 6px; background: var(--azul); color: #fff; text-align: left; padding: .2rem .4rem;
+  font: inherit; font-size: .78rem; line-height: 1.2; overflow: hidden; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.ev b, .ev span, .pend b, .pend span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev span { opacity: .9; font-size: .72rem; }
+.ev-inter.ev, .pend.ev-inter { background: var(--naranja); }
+.ev.ev-hecho { background: #9aa5ae; }
+.ev:hover, .pend:hover { filter: brightness(1.08); }
+.ahora { position: absolute; left: 0; right: 0; height: 2px; background: #d93025; z-index: 3; pointer-events: none; }
+.ahora::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #d93025; }
+.agenda-lado { background: #fff; border: 1px solid var(--borde); border-radius: 10px; padding: .9rem; }
+.agenda-lado h3 { margin-top: 0; }
+.pend { display: block; width: 100%; margin-bottom: .45rem; border: 0; border-radius: 8px; background: var(--azul); color: #fff; text-align: left;
+  padding: .5rem .65rem; font: inherit; font-size: .88rem; cursor: pointer; }
+.pend span { font-size: .78rem; opacity: .9; }
+.lista-elegir { max-height: 50vh; overflow-y: auto; }
+.ag-ref { font-size: .8rem; color: var(--gris); display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.ag-ref span { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-left: .3rem; }
+.ref-azul { background: var(--azul); } .ref-naranja { background: var(--naranja); } .ref-gris { background: #9aa5ae; }
+@media (max-width: 860px) { .agenda-cuerpo { grid-template-columns: 1fr; } .agenda-lado { order: -1; } }
+.b-colon { background: var(--rojo); color: #fff; margin-top: .2rem; }
+.alerta-colon { background: var(--rojo-claro); color: var(--rojo); border: 1px solid #f1b8b3; border-radius: 8px; padding: .6rem .9rem; margin: .7rem 0 0; }
+.colon-caja { background: #fff7f6; border: 1px solid #f3d2cf; border-radius: 8px; padding: .7rem .9rem; }
+#modal pre { white-space: pre-wrap; font-family: inherit; margin: .3rem 0 0; }

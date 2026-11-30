@@ -72,6 +72,7 @@ const STORE = (() => {
       fecha_th: b.etapa === 'Pre-trasplante' ? '' : txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
       medicacion_base: txt(b.medicacion_base, 2000), complicaciones: txt(b.complicaciones, 2000),
       sexo: ['Femenino', 'Masculino'].includes(b.sexo) ? b.sexo : '',
+      colonizado: b.colonizado === '1' || b.colonizado === true, germen: (b.colonizado === '1' || b.colonizado === true) ? txt(b.germen, 200) : '',
       vacunas: ['Completo', 'Completar en ciudad de origen'].includes(b.vacunas) ? b.vacunas : '',
       provincia: txt(b.provincia, 50), medico_referente: txt(b.medico_referente, 200), contacto: txt(b.contacto, 300),
       inmunosupresion: (Array.isArray(b.inmunosupresion) ? b.inmunosupresion : []).filter(x => x && CAT.DROGAS_IS.includes(x.droga)).slice(0, 10)
@@ -85,6 +86,7 @@ const STORE = (() => {
       if (p.fecha_th < p.fecha_nac) err(400, 'La fecha de trasplante es anterior al nacimiento');
     }
     if (!CAT.JURISDICCIONES.includes(p.provincia)) err(400, 'Elegí la provincia / país de seguimiento');
+    if (p.colonizado && !p.germen) err(400, 'Escribí qué germen coloniza al paciente');
     return p;
   }
   function leerControl(b) {

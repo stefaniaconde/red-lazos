@@ -234,7 +234,7 @@ async function vistaPacientes() {
     $('#lista').innerHTML = !ps.length ? '<div class="card muted">No hay pacientes cargados.</div>' : `
       <div class="tabla-scroll"><table><thead><tr><th>Paciente</th><th>DNI</th><th>Edad</th><th>Fecha TH</th><th>Tiempo post-TH</th><th>Seguimiento</th><th>Inmunosupresión</th><th>Último control</th><th>Turnos</th></tr></thead><tbody>
       ${ps.map(p => `<tr class="clic" data-id="${p.id}">
-        <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}</td><td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
+        <td><b>${esc(p.apellido)}</b>, ${esc(p.nombre)}${p.colonizado ? `<br><span class="badge b-colon" title="Paciente colonizado">⚠ Colonizado${p.germen ? ': ' + esc(p.germen) : ''}</span>` : ''}</td><td>${esc(p.dni)}</td><td class="nw">${edad(p.fecha_nac)}</td>
         <td>${esPre(p) ? '<span class="badge b-pre">Pre-TH</span>' : fmt(p.fecha_th)}</td><td class="nw">${esPre(p) ? '—' : edad(p.fecha_th)}</td><td>${esc(p.provincia)}</td>
         <td>${isTexto(p.inmunosupresion).map(esc).join('<br>')}</td>
         <td>${p.ultimo_control ? fmt(p.ultimo_control) : '<span class="muted">—</span>'}</td>
@@ -284,6 +284,8 @@ async function vistaFormPaciente(id) {
         </div>`).join('')}
       </fieldset>
       <fieldset class="grupo"><legend>Otros datos</legend><div class="grid">
+        <div class="ancho colon-caja"><label class="chk-linea"><input type="checkbox" name="colonizado" id="colonizado" value="1" ${p.colonizado ? 'checked' : ''}> <b>Paciente colonizado</b></label>
+          <div id="c-germen" class="mt"><label>¿Qué germen lo coloniza? *</label><input name="germen" id="germen" value="${esc(p.germen)}" placeholder="Ej: KPC, Enterococo vancomicina resistente, SAMR…"></div></div>
         <div class="ancho"><label>Medicación de base (además de la inmunosupresión)</label><textarea name="medicacion_base" placeholder="Ej: ácido ursodesoxicólico 150 mg c/12 h, vitamina D…">${esc(p.medicacion_base)}</textarea></div>
         <div class="ancho"><label>Complicaciones (si tuvo, ¿cuáles?)</label><textarea name="complicaciones" placeholder="Ej: estenosis biliar 2021, PTLD…">${esc(p.complicaciones)}</textarea></div>
         <div><label>Esquema de vacunas</label><select name="vacunas"><option value="">Sin dato</option>${opciones(VACUNAS, p.vacunas)}</select></div>
@@ -291,6 +293,8 @@ async function vistaFormPaciente(id) {
       <div class="acciones"><button class="btn" type="submit">Guardar</button><a class="btn sec" href="${id ? '#/paciente/' + id : '#/pacientes'}">Cancelar</a></div>
     </form>`;
   const et = $('#etapa'), fth = $('[name=fecha_th]');
+  const updColon = () => { const on = $('#colonizado').checked; $('#c-germen').classList.toggle('hidden', !on); $('#germen').required = on; };
+  $('#colonizado').onchange = updColon; updColon();
   const updEtapa = () => { const pre = et.value === 'Pre-trasplante'; $('#c-fth').classList.toggle('hidden', pre); fth.required = !pre; };
   et.onchange = updEtapa; updEtapa();
   const fn = $('[name=fecha_nac]'), upd = () => $('#edad').textContent = fn.value ? '(' + edad(fn.value) + ')' : '';
@@ -333,6 +337,7 @@ async function vistaPaciente(id, tab) {
           <button class="btn verde" id="b-resumen">Pedir resumen del último control</button>
           <button class="btn sec" id="b-biblio">Bibliografía Lazos</button>`}
         </div></div>
+      ${p.colonizado ? `<div class="alerta-colon"><b>⚠ Paciente colonizado</b>${p.germen ? ` — germen: <b>${esc(p.germen)}</b>` : ''}</div>` : ''}
       ${resPend ? `<div class="aviso">${ME.esGarrahan ? `<b>${esc(resPend.medico_nombre || 'El médico')}</b> pidió el resumen del último control el ${fmt(resPend.creado)}. Subilo con “Cargar PDF”.` : `Pediste el resumen del último control el ${fmt(resPend.creado)}. Lazos lo va a subir a “Documentos”.`}</div>`
         : (!ME.esGarrahan && resUlt ? `<div class="ok">El resumen que pediste ya está en <a href="#/paciente/${id}/documentos">Documentos</a>.</div>` : '')}
       <div class="datos">
@@ -889,33 +894,162 @@ function enlazarTurnos(cont, recargar, turnos, paciente) {
     modal(`<h2>Avisar a Lazos</h2><p>${esc(mensajeConfirmado(pacDe(t), t))}</p>
       <div class="acciones mt"><a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, mensajeConfirmado(pacDe(t), t)))}">Abrir WhatsApp</a><button class="btn sec" data-cerrar>Cancelar</button></div>`);
   });
-  cont.querySelectorAll('[data-confirmar]').forEach(b => b.onclick = () => {
-    const t = buscar(b.dataset.confirmar);
-    modal(`<h2>Confirmar turno</h2><p class="muted">${esc(t.tipo || '')} · fecha aproximada pedida: ${esc(t.fecha_aprox || '—')}</p><form id="fm">
-      <div class="grid"><div><label>Fecha *</label><input type="date" name="fecha_turno" required value="${esc(t.fecha_turno || '')}"></div>
-      <div><label>Hora *</label><input type="time" name="hora" required value="${esc(t.hora || '')}"></div></div>
-      <div class="mt"><label>Lugar de encuentro *</label><input name="lugar" required value="${esc(t.lugar || '')}" placeholder="Ej: Hospital Materno Infantil, consultorio 4"></div>
-      <div class="mt"><label>Indicaciones</label><textarea name="indicaciones" placeholder="Ayuno, estudios a traer…">${esc(t.indicaciones || '')}</textarea></div>
-      ${esIntercurrencia(t) ? `${t.observaciones ? `<p class="muted mt">Lazos: ${esc(t.observaciones)}</p>` : ''}<div class="mt"><label>Observaciones del médico</label><textarea name="obs_medico" placeholder="Evaluación, conducta…">${esc(t.obs_medico || '')}</textarea></div>` : ''}
-      <div class="acciones mt"><button class="btn" type="submit">Confirmar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
-    $('#fm').onsubmit = async e => {
-      e.preventDefault(); const d = formData(e.target);
-      try {
-        await api('PUT', '/turnos/' + t.id, { estado: 'Confirmado', ...d });
-        cerrarModal();
-        await recargar();
-        if (!ME.esGarrahan) {
-          const txt = mensajeConfirmado(pacDe(t), d);
-          modal(`<h2>Turno confirmado</h2><p>Avisale a Lazos:</p><div class="acciones mt"><a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, txt))}">Avisar a Lazos por WhatsApp</a><button class="btn sec" data-cerrar>Ahora no</button></div>`);
-        } else toast('Turno confirmado');
-      } catch (err) { mostrarError(e.target, err); }
-    };
+  cont.querySelectorAll('[data-confirmar]').forEach(b => b.onclick = () => abrirConfirmar(buscar(b.dataset.confirmar), recargar, pacDe));
+}
+// Días hábiles de 8 a 16 h, en turnos de media hora
+const HORA_INI = 8, HORA_FIN = 16;
+function horarioHabil(fecha, hora) {
+  const d = new Date(fecha + 'T00:00').getDay();
+  if (d === 0 || d === 6) return 'Elegí un día hábil (lunes a viernes).';
+  const [h, m] = String(hora).split(':').map(Number), min = h * 60 + m;
+  if (min < HORA_INI * 60 || min > HORA_FIN * 60 - 30) return `El horario de atención es de ${HORA_INI} a ${HORA_FIN} h.`;
+  return '';
+}
+function abrirConfirmar(t, recargar, pacDe, prefill) {
+  const v = Object.assign({}, t, prefill || {});
+  const medico = !ME.esGarrahan;
+  modal(`<h2>Confirmar turno</h2><p class="muted">${esc(t.apellido || '')}${t.nombre ? ', ' + esc(t.nombre) : ''} · ${esc(t.tipo === 'Seguimiento' ? 'Nuevo control' : (t.tipo || ''))}${t.fecha_aprox ? ' · fecha aproximada pedida: ' + esc(t.fecha_aprox) : ''}</p><form id="fm">
+    <div class="grid"><div><label>Fecha *</label><input type="date" name="fecha_turno" required value="${esc(v.fecha_turno || '')}"></div>
+    <div><label>Hora *${medico ? ' <span class="unidad">(8 a 16 h)</span>' : ''}</label><input type="time" name="hora" required value="${esc(v.hora || '')}" ${medico ? 'min="08:00" max="15:30" step="1800"' : ''}></div></div>
+    <div class="mt"><label>Lugar de encuentro *</label><input name="lugar" required value="${esc(v.lugar || '')}" placeholder="Ej: Hospital Materno Infantil, consultorio 4"></div>
+    <div class="mt"><label>Indicaciones</label><textarea name="indicaciones" placeholder="Ayuno, estudios a traer…">${esc(v.indicaciones || '')}</textarea></div>
+    ${esIntercurrencia(t) ? `${t.observaciones ? `<p class="muted mt">Lazos: ${esc(t.observaciones)}</p>` : ''}<div class="mt"><label>Observaciones del médico</label><textarea name="obs_medico" placeholder="Evaluación, conducta…">${esc(v.obs_medico || '')}</textarea></div>` : ''}
+    <div class="acciones mt"><button class="btn" type="submit">Confirmar</button><button type="button" class="btn sec" data-cerrar>Cancelar</button></div></form>`);
+  $('#fm').onsubmit = async e => {
+    e.preventDefault(); const d = formData(e.target);
+    if (medico) { const er = horarioHabil(d.fecha_turno, d.hora); if (er) return mostrarError(e.target, new Error(er)); }
+    try {
+      await api('PUT', '/turnos/' + t.id, { estado: 'Confirmado', ...d });
+      cerrarModal();
+      await recargar();
+      if (medico) {
+        const txt = mensajeConfirmado(pacDe(t), d);
+        modal(`<h2>Turno confirmado</h2><p>Avisale a Lazos:</p><div class="acciones mt"><a class="btn verde" target="_blank" rel="noopener" href="${esc(linkWa(WPP_LAZOS, txt))}">Avisar a Lazos por WhatsApp</a><button class="btn sec" data-cerrar>Ahora no</button></div>`);
+      } else toast('Turno confirmado');
+    } catch (err) { mostrarError(e.target, err); }
+  };
+}
+
+// ============================================================ Agenda de turnos del médico (semana hábil, estilo calendario)
+let AGENDA_LUNES = null, TURNOS_MODO = 'agenda';
+const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const lunesDe = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const w = (x.getDay() + 6) % 7; x.setDate(x.getDate() - w); return x; };
+const sumarDias = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const tituloTipo = t => t.tipo === 'Seguimiento' ? 'Nuevo control' : (t.tipo || 'Nuevo control');
+async function vistaAgendaTurnos() {
+  if (!AGENDA_LUNES) AGENDA_LUNES = lunesDe(new Date());
+  const ts = await api('GET', '/turnos');
+  const recargar = () => vistaAgendaTurnos();
+  const dias = [0, 1, 2, 3, 4].map(i => sumarDias(AGENDA_LUNES, i));
+  const hoyIso = iso(new Date());
+  const filas = (HORA_FIN - HORA_INI) * 2, ALTO = 46;
+  const enSemana = ts.filter(t => ['Confirmado', 'Realizado'].includes(t.estado) && t.fecha_turno && dias.some(d => iso(d) === t.fecha_turno));
+  const pendientes = ts.filter(t => t.estado === 'Solicitado');
+  const fuera = enSemana.filter(t => { const [h, m] = String(t.hora || '0:0').split(':').map(Number); return h * 60 + m < HORA_INI * 60 || h * 60 + m >= HORA_FIN * 60; });
+  const mesTxt = (() => {
+    const a = dias[0], b = dias[4], M = x => MESES[x.getMonth()];
+    return a.getMonth() === b.getMonth() ? `${a.getDate()} al ${b.getDate()} de ${M(a)} ${a.getFullYear()}` : `${a.getDate()} de ${M(a)} al ${b.getDate()} de ${M(b)} ${b.getFullYear()}`;
+  })();
+  const eventos = dia => {
+    const del = enSemana.filter(t => t.fecha_turno === iso(dia) && !fuera.includes(t))
+      .sort((a, b) => String(a.hora).localeCompare(String(b.hora)));
+    const porSlot = {};
+    del.forEach(t => { const [h, m] = t.hora.split(':').map(Number); const k = Math.floor(((h * 60 + m) - HORA_INI * 60) / 30); (porSlot[k] = porSlot[k] || []).push(t); });
+    return Object.entries(porSlot).map(([k, lista]) => lista.map((t, i) => {
+      const [h, m] = t.hora.split(':').map(Number), top = ((h * 60 + m) - HORA_INI * 60) / 30 * ALTO;
+      const w = 100 / lista.length;
+      return `<button class="ev ${esIntercurrencia(t) ? 'ev-inter' : ''} ${t.estado === 'Realizado' ? 'ev-hecho' : ''}" data-ev="${esc(t.id)}"
+        data-css="top:${top + 2}px;height:${ALTO - 4}px;left:calc(${i * w}% + 2px);width:calc(${w}% - 4px)">
+        <b>${esc(t.apellido)}, ${esc(t.nombre)}</b><span>${esc(t.hora)} · ${esc(tituloTipo(t))}</span></button>`;
+    }).join('')).join('');
+  };
+  const ahora = new Date(), minAhora = ahora.getHours() * 60 + ahora.getMinutes();
+  const lineaAhora = minAhora >= HORA_INI * 60 && minAhora <= HORA_FIN * 60 ? `<div class="ahora" data-css="top:${(minAhora - HORA_INI * 60) / 30 * ALTO}px"></div>` : '';
+  $('#app').innerHTML = `
+    <div class="fila"><div><h1>Mi agenda de turnos</h1><div class="muted">Turnos que te pidió Lazos. Días hábiles de ${HORA_INI} a ${HORA_FIN} h.</div></div>
+      <div class="acciones"><button class="btn sec" id="ag-lista">Ver como lista</button></div></div>
+    <div class="agenda-barra mt">
+      <button class="btn sec" id="ag-hoy">Hoy</button>
+      <button class="btn sec ag-flecha" id="ag-ant" aria-label="Semana anterior">‹</button>
+      <button class="btn sec ag-flecha" id="ag-sig" aria-label="Semana siguiente">›</button>
+      <h2>${mesTxt}</h2>
+    </div>
+    <div class="agenda-cuerpo">
+      <div class="agenda-scroll"><div class="cal" data-css="--alto:${ALTO}px;--filas:${filas}">
+        <div class="cal-esq"></div>
+        ${dias.map((d, i) => `<div class="cal-dia-cab ${iso(d) === hoyIso ? 'hoy' : ''}"><span>${DIAS[i].slice(0, 3)}</span><b>${d.getDate()}</b></div>`).join('')}
+        <div class="cal-horas">${Array.from({ length: filas }, (_, k) => `<div>${k % 2 ? '' : String(HORA_INI + k / 2).padStart(2, '0') + ':00'}</div>`).join('')}</div>
+        ${dias.map(d => `<div class="cal-col ${iso(d) === hoyIso ? 'hoy' : ''}" data-dia="${iso(d)}">
+          ${Array.from({ length: filas }, (_, k) => `<div class="slot ${k % 2 ? 'media' : ''}" data-slot="${k}"></div>`).join('')}
+          ${iso(d) === hoyIso ? lineaAhora : ''}${eventos(d)}</div>`).join('')}
+      </div></div>
+      <aside class="agenda-lado">
+        <h3>Pendientes de confirmar (${pendientes.length})</h3>
+        ${pendientes.length ? pendientes.map(t => `<button class="pend ${esIntercurrencia(t) ? 'ev-inter' : ''}" data-ev="${esc(t.id)}">
+          <b>${esc(t.apellido)}, ${esc(t.nombre)}</b><span>${esc(tituloTipo(t))}${t.fecha_aprox ? ' · ' + esc(t.fecha_aprox) : ''}</span></button>`).join('')
+          : '<p class="muted">No hay pedidos pendientes.</p>'}
+        ${pendientes.length ? '<p class="muted">Tocá un pedido para ver el detalle, o tocá un horario libre de la agenda para asignarlo ahí.</p>' : ''}
+        ${fuera.length ? `<h3 class="mt">Fuera del horario</h3>${fuera.map(t => `<button class="pend" data-ev="${esc(t.id)}"><b>${esc(t.apellido)}, ${esc(t.nombre)}</b><span>${fmt(t.fecha_turno)} ${esc(t.hora)}</span></button>`).join('')}` : ''}
+        <div class="ag-ref mt"><span class="ref-azul"></span> Nuevo control <span class="ref-naranja"></span> Intercurrencia <span class="ref-gris"></span> Realizado</div>
+      </aside>
+    </div>`;
+  document.querySelectorAll('[data-css]').forEach(el => { el.style.cssText = el.dataset.css; });   // por la política de seguridad, los estilos se aplican desde el código
+  $('#ag-hoy').onclick = () => { AGENDA_LUNES = lunesDe(new Date()); recargar(); };
+  $('#ag-ant').onclick = () => { AGENDA_LUNES = sumarDias(AGENDA_LUNES, -7); recargar(); };
+  $('#ag-sig').onclick = () => { AGENDA_LUNES = sumarDias(AGENDA_LUNES, 7); recargar(); };
+  $('#ag-lista').onclick = () => { TURNOS_MODO = 'lista'; vistaTurnos(); };
+  const buscar = id => ts.find(x => String(x.id) === String(id));
+  document.querySelectorAll('[data-ev]').forEach(b => b.onclick = e => { e.stopPropagation(); detalleTurno(buscar(b.dataset.ev), ts, recargar); });
+  document.querySelectorAll('.cal-col .slot').forEach(sl => sl.onclick = () => {
+    const fecha = sl.parentElement.dataset.dia, k = +sl.dataset.slot;
+    const hora = `${String(HORA_INI + Math.floor(k / 2)).padStart(2, '0')}:${k % 2 ? '30' : '00'}`;
+    if (!pendientes.length) return toast('No hay pedidos pendientes para asignar');
+    modal(`<h2>Asignar turno</h2><p class="muted">${DIAS[(new Date(fecha + 'T00:00').getDay() + 6) % 7]} ${fmt(fecha)} a las ${hora} h</p>
+      <p>¿Qué pedido querés confirmar en este horario?</p>
+      <div class="lista-elegir">${pendientes.map(t => `<button class="pend ${esIntercurrencia(t) ? 'ev-inter' : ''}" data-asig="${esc(t.id)}"><b>${esc(t.apellido)}, ${esc(t.nombre)}</b><span>${esc(tituloTipo(t))}${t.fecha_aprox ? ' · ' + esc(t.fecha_aprox) : ''}</span></button>`).join('')}</div>
+      <div class="acciones mt"><button class="btn sec" data-cerrar>Cancelar</button></div>`);
+    document.querySelectorAll('[data-asig]').forEach(b => b.onclick = () => {
+      const t = buscar(b.dataset.asig);
+      abrirConfirmar(t, recargar, x => ({ id: x.patient_id, nombre: x.nombre, apellido: x.apellido }), { fecha_turno: fecha, hora });
+    });
   });
 }
+// Detalle del turno: datos del paciente y lo que se pide
+async function detalleTurno(t, ts, recargar) {
+  let p = null;
+  try { p = (await api('GET', '/pacientes/' + t.patient_id)).paciente; } catch (e) { /* sin acceso a la ficha */ }
+  const fila = (k, v) => v ? `<div><span>${k}</span>${v}</div>` : '';
+  modal(`<h2>${esc(t.apellido)}, ${esc(t.nombre)}</h2>
+    <p><span class="badge ${esIntercurrencia(t) ? 'b-urgente' : 'b-asignado'}">${esc(tituloTipo(t))}</span> ${badge(t.estado)}</p>
+    ${p && p.colonizado ? `<div class="alerta-colon"><b>⚠ Paciente colonizado</b>${p.germen ? ` — germen: <b>${esc(p.germen)}</b>` : ''}</div>` : ''}
+    <div class="datos">
+      ${fila('DNI', esc(t.dni))}
+      ${p ? fila('Edad', edad(p.fecha_nac)) + fila('Trasplante', esPre(p) ? 'Pre-trasplante' : `${fmt(p.fecha_th)} (${edad(p.fecha_th)} post-TH)`) + fila('Diagnóstico', esc(p.diagnostico)) + fila('Inmunosupresión', isTexto(p.inmunosupresion).map(esc).join('<br>')) : ''}
+      ${fila('Turno', t.fecha_turno ? `<b>${fmt(t.fecha_turno)} ${esc(t.hora || '')} h</b>` : 'Sin confirmar')}
+      ${fila('Lugar', esc(t.lugar))}
+      ${fila('Fecha aproximada pedida', esc(t.fecha_aprox))}
+    </div>
+    ${t.pedido ? `<div class="mt"><b>Qué se pide:</b><pre>${esc(t.pedido)}</pre></div>` : ''}
+    ${t.observaciones ? `<div class="mt"><b>Observaciones de Lazos:</b><pre>${esc(t.observaciones)}</pre></div>` : ''}
+    ${t.indicaciones ? `<div class="mt"><b>Indicaciones:</b><pre>${esc(t.indicaciones)}</pre></div>` : ''}
+    ${t.obs_medico ? `<div class="mt"><b>Observaciones del médico:</b><pre>${esc(t.obs_medico)}</pre></div>` : ''}
+    <div class="acciones mt">
+      ${['Solicitado', 'Confirmado'].includes(t.estado) ? `<button class="btn" data-confirmar="${esc(t.id)}">${t.estado === 'Confirmado' ? 'Cambiar horario' : 'Confirmar turno'}</button>` : ''}
+      ${t.estado === 'Confirmado' ? `<button class="btn verde" data-estado="Realizado" data-id="${esc(t.id)}">Realizado</button><button class="btn verde" data-lazos="${esc(t.id)}">Avisar a Lazos</button>` : ''}
+      ${p ? `<a class="btn sec" href="#/paciente/${esc(t.patient_id)}">Ver ficha</a>` : ''}
+      ${['Solicitado', 'Confirmado'].includes(t.estado) ? `<button class="btn sec" data-estado="Cancelado" data-id="${esc(t.id)}">Cancelar turno</button>` : ''}
+      <button class="btn sec" data-cerrar>Cerrar</button>
+    </div>`);
+  enlazarTurnos($('#modal-body'), async () => { cerrarModal(); await recargar(); }, ts);
+}
+
 async function vistaTurnos() {
+  if (!ME.esGarrahan && TURNOS_MODO === 'agenda') return vistaAgendaTurnos();
   $('#app').innerHTML = `<div class="fila"><div><h1>Turnos</h1><div class="muted">${ME.esGarrahan ? 'Pedidos de turno a los médicos de la red. Primero los pendientes de confirmar.' : 'Turnos que te pidió el equipo de Lazos. Confirmalos con fecha, hora y lugar.'}</div></div>
     <select id="est" class="noprint"><option value="">Todos los estados</option>${opciones(CAT.ESTADOS_TURNO)}</select></div>
-    ${ME.esGarrahan ? '<p class="muted">Para pedir un turno nuevo, entrá a la ficha del paciente → “Solicitar turno”.</p>' : ''}<div id="lista" class="mt"></div>`;
+    ${ME.esGarrahan ? '<p class="muted">Para pedir un turno nuevo, entrá a la ficha del paciente → “Solicitar turno”.</p>' : '<button class="btn sec" id="ag-volver">Ver como agenda</button>'}<div id="lista" class="mt"></div>`;
+  if ($('#ag-volver')) $('#ag-volver').onclick = () => { TURNOS_MODO = 'agenda'; vistaTurnos(); };
   const cargar = async () => {
     const ts = await api('GET', '/turnos?estado=' + encodeURIComponent($('#est').value));
     $('#lista').innerHTML = tablaTurnos(ts, true); enlazarTurnos($('#lista'), cargar, ts);

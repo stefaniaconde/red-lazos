@@ -90,6 +90,8 @@ ALTER TABLE patients ADD COLUMN IF NOT EXISTS complicaciones TEXT;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS vacunas TEXT;
 ALTER TABLE patients ALTER COLUMN fecha_th DROP NOT NULL;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS sexo TEXT;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS colonizado INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS germen TEXT;
 ALTER TABLE turnos ADD COLUMN IF NOT EXISTS obs_medico TEXT;
 CREATE TABLE IF NOT EXISTS resumenes (
   id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
@@ -244,6 +246,7 @@ function validarPaciente(b, user, esG) {
     fecha_th: b.etapa === 'Pre-trasplante' ? null : txt(b.fecha_th, 10), diagnostico: txt(b.diagnostico, 300),
     medicacion_base: txt(b.medicacion_base, 2000), complicaciones: txt(b.complicaciones, 2000),
     sexo: ['Femenino', 'Masculino'].includes(b.sexo) ? b.sexo : '',
+    colonizado: (b.colonizado === '1' || b.colonizado === true) ? 1 : 0, germen: (b.colonizado === '1' || b.colonizado === true) ? txt(b.germen, 200) : '',
     vacunas: ['Completo', 'Completar en ciudad de origen'].includes(b.vacunas) ? b.vacunas : '',
     provincia: esG ? txt(b.provincia, 50) : user.centro, medico_referente: txt(b.medico_referente, 200),
     contacto: txt(b.contacto, 300), inmunosupresion: JSON.stringify(limpiarIS(b.inmunosupresion))
@@ -256,6 +259,7 @@ function validarPaciente(b, user, esG) {
     if (p.fecha_th < p.fecha_nac) return ['La fecha de trasplante es anterior al nacimiento'];
   }
   if (!JURISDICCIONES.includes(p.provincia)) return ['Provincia / país de seguimiento inválido'];
+  if (p.colonizado && !p.germen) return ['Escribí qué germen coloniza al paciente'];
   return [null, p];
 }
 
@@ -395,7 +399,7 @@ app.get('/api/pacientes', async (req, res) => {
   const q = '%' + txt(req.query.q, 100) + '%';
   const prov = req.esGarrahan ? txt(req.query.provincia, 50) : req.user.centro;
   const rows = await all(`
-    SELECT p.id,p.nombre,p.apellido,p.dni,p.fecha_nac,p.fecha_th,p.etapa,p.provincia,p.inmunosupresion,
+    SELECT p.id,p.nombre,p.apellido,p.dni,p.fecha_nac,p.fecha_th,p.etapa,p.provincia,p.inmunosupresion,p.colonizado,p.germen,
       (SELECT MAX(fecha) FROM controles c WHERE c.patient_id=p.id) ultimo_control,
       (SELECT COUNT(*)::int FROM intercurrencias i WHERE i.patient_id=p.id AND i.estado='Abierta') intercurrencias_abiertas,
       (SELECT COUNT(*)::int FROM turnos t WHERE t.patient_id=p.id AND t.estado IN ('Solicitado','Confirmado')) turnos_pendientes
@@ -411,9 +415,9 @@ app.post('/api/pacientes', async (req, res) => {
   if (err) return res.status(400).json({ error: err });
   let r;
   try {
-    r = await run(`INSERT INTO patients (nombre,apellido,dni,fecha_nac,fecha_th,etapa,diagnostico,provincia,medico_referente,contacto,inmunosupresion,medicacion_base,complicaciones,vacunas,sexo,creado_por)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
-      p.medicacion_base, p.complicaciones, p.vacunas, p.sexo, req.user.id);
+    r = await run(`INSERT INTO patients (nombre,apellido,dni,fecha_nac,fecha_th,etapa,diagnostico,provincia,medico_referente,contacto,inmunosupresion,medicacion_base,complicaciones,vacunas,sexo,colonizado,germen,creado_por)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
+      p.medicacion_base, p.complicaciones, p.vacunas, p.sexo, p.colonizado, p.germen, req.user.id);
   } catch (e) {
     if (esDuplicado(e)) return res.status(400).json({ error: 'Ya existe un paciente con ese DNI' });
     throw e;
@@ -440,9 +444,9 @@ app.put('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
   if (err) return res.status(400).json({ error: err });
   try {
     await run(`UPDATE patients SET nombre=?,apellido=?,dni=?,fecha_nac=?,fecha_th=?,etapa=?,diagnostico=?,provincia=?,medico_referente=?,contacto=?,inmunosupresion=?,
-      medicacion_base=?,complicaciones=?,vacunas=?,sexo=?,actualizado=${NOW} WHERE id=?`,
+      medicacion_base=?,complicaciones=?,vacunas=?,sexo=?,colonizado=?,germen=?,actualizado=${NOW} WHERE id=?`,
       p.nombre, p.apellido, p.dni, p.fecha_nac, p.fecha_th, p.etapa, p.diagnostico, p.provincia, p.medico_referente, p.contacto, p.inmunosupresion,
-      p.medicacion_base, p.complicaciones, p.vacunas, p.sexo, req.paciente.id);
+      p.medicacion_base, p.complicaciones, p.vacunas, p.sexo, p.colonizado, p.germen, req.paciente.id);
   } catch (e) {
     if (esDuplicado(e)) return res.status(400).json({ error: 'Ya existe un paciente con ese DNI' });
     throw e;
