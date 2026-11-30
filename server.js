@@ -94,6 +94,12 @@ ALTER TABLE patients ADD COLUMN IF NOT EXISTS colonizado INTEGER NOT NULL DEFAUL
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS germen TEXT;
 ALTER TABLE turnos ADD COLUMN IF NOT EXISTS obs_medico TEXT;
 ALTER TABLE controles ADD COLUMN IF NOT EXISTS documento_id INTEGER;
+CREATE TABLE IF NOT EXISTS notificaciones (
+  id SERIAL PRIMARY KEY, para INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  texto TEXT NOT NULL, patient_id INTEGER, link TEXT, tipo TEXT, leida INTEGER NOT NULL DEFAULT 0,
+  creado TEXT NOT NULL DEFAULT (${NOW})
+);
+CREATE INDEX IF NOT EXISTS notif_para ON notificaciones (para, leida);
 CREATE TABLE IF NOT EXISTS resumenes (
   id SERIAL PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   estado TEXT NOT NULL DEFAULT 'Pendiente', solicitado_por INTEGER REFERENCES users(id),
@@ -194,6 +200,20 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// Notificaciones: lo que hace una parte le llega a la otra. para = {lazos} | {medico: id} | {provincia}
+async function notificar(req, para, texto, pid, link, tipo) {
+  try {
+    let ids = [];
+    if (para.lazos) ids = ids.concat((await all("SELECT id FROM users WHERE rol='admin' AND activo=1")).map(u => u.id));
+    if (para.medico) ids.push(para.medico);
+    if (para.provincia) ids = ids.concat((await all("SELECT id FROM users WHERE rol='provincial' AND activo=1 AND aprobado=1 AND centro=?", para.provincia)).map(u => u.id));
+    for (const id of [...new Set(ids)].filter(i => i && i !== req.user.id))
+      await run('INSERT INTO notificaciones (para,texto,patient_id,link,tipo) VALUES (?,?,?,?,?)', id, texto, pid || null, link || '', tipo || '');
+  } catch (e) { console.error('No se pudo crear la notificación:', e.message); }   // la acción ya se hizo; no la frena
+}
+const quien = req => req.esGarrahan ? 'Lazos Garrahan' : req.user.nombre;
+const nomPac = p => `${p.apellido}, ${p.nombre}`;
+const fmtF = f => f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4) : '';
 const audit = (req, accion, detalle) =>
   run('INSERT INTO auditoria (user_id,accion,detalle) VALUES (?,?,?)', req.user ? req.user.id : null, accion, detalle || null);
 
@@ -425,6 +445,7 @@ app.post('/api/pacientes', async (req, res) => {
   }
   const id = r.rows[0].id;
   await audit(req, 'crear_paciente', 'id=' + id);
+  if (!req.esGarrahan) await notificar(req, { lazos: true }, `${quien(req)} cargó un paciente nuevo: ${nomPac(p)} (${p.provincia})`, id, '#/paciente/' + id, 'paciente');
   res.json({ ok: true, id, vacunatorio: await pedirVacunatorio(id, p.vacunas, req.user.id) });
 });
 app.get('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
@@ -454,6 +475,7 @@ app.put('/api/pacientes/:pid', cargarPaciente, async (req, res) => {
     throw e;
   }
   await audit(req, 'editar_paciente', 'id=' + req.paciente.id);
+  await notificar(req, req.esGarrahan ? { provincia: p.provincia } : { lazos: true }, `${quien(req)} actualizó los datos de ${nomPac(p)}`, req.paciente.id, '#/paciente/' + req.paciente.id, 'paciente');
   res.json({ ok: true, vacunatorio: await pedirVacunatorio(req.paciente.id, p.vacunas, req.user.id) });
 });
 
@@ -478,6 +500,7 @@ app.post('/api/pacientes/:pid/controles', cargarPaciente, async (req, res) => {
   const r = await run('INSERT INTO controles (patient_id,fecha,origen,centro,lab,eco,observaciones,cargado_por) VALUES (?,?,?,?,?,?,?,?) RETURNING id',
     req.paciente.id, c.fecha, origenDe(req), req.user.centro, c.lab, c.eco, c.observaciones, req.user.id);
   await audit(req, 'crear_control', 'paciente=' + req.paciente.id);
+  await notificar(req, { lazos: true }, `${quien(req)} cargó un control de ${nomPac(req.paciente)} (${fmtF(c.fecha)})`, req.paciente.id, `#/paciente/${req.paciente.id}/controles`, 'control');
   res.json({ ok: true, id: r.rows[0].id });
 });
 app.put('/api/pacientes/:pid/controles/:id', cargarPaciente, async (req, res) => {
@@ -488,6 +511,7 @@ app.put('/api/pacientes/:pid/controles/:id', cargarPaciente, async (req, res) =>
   if (err) return res.status(400).json({ error: err });
   await run('UPDATE controles SET fecha=?, lab=?, eco=?, observaciones=? WHERE id=?', n.fecha, n.lab, n.eco, n.observaciones, c.id);
   await audit(req, 'editar_control', `paciente=${req.paciente.id} antes: fecha=${c.fecha} datos=${c.lab}${c.eco}`);
+  await notificar(req, req.esGarrahan ? { medico: c.cargado_por } : { lazos: true }, `${quien(req)} modificó el control del ${fmtF(n.fecha)} de ${nomPac(req.paciente)}`, req.paciente.id, `#/paciente/${req.paciente.id}/controles`, 'control');
   res.json({ ok: true });
 });
 app.delete('/api/pacientes/:pid/controles/:id', cargarPaciente, async (req, res) => {
@@ -496,6 +520,7 @@ app.delete('/api/pacientes/:pid/controles/:id', cargarPaciente, async (req, res)
   if (c.cargado_por !== req.user.id && req.user.rol !== 'admin') return res.status(403).json({ error: 'Solo quien cargó el control puede eliminarlo' });
   await run('DELETE FROM controles WHERE id=?', c.id);
   await audit(req, 'eliminar_control', `paciente=${req.paciente.id} fecha=${c.fecha} datos=${c.lab}${c.eco}`);
+  await notificar(req, req.esGarrahan ? { medico: c.cargado_por } : { lazos: true }, `${quien(req)} eliminó el control del ${fmtF(c.fecha)} de ${nomPac(req.paciente)}`, req.paciente.id, `#/paciente/${req.paciente.id}/controles`, 'control');
   res.json({ ok: true });
 });
 
@@ -539,6 +564,7 @@ app.post('/api/pacientes/:pid/turnos', cargarPaciente, async (req, res) => {
   const r = await run(`INSERT INTO turnos (patient_id,provincia,medico_id,tipo,pedido,observaciones,fecha_aprox,motivo,solicitado_por)
     VALUES (?,?,?,?,?,?,?,?,?) RETURNING id`, req.paciente.id, b.provincia, m.id, b.tipo, txt(b.pedido, 2000), txt(b.observaciones, 2000), txt(b.fecha_aprox, 80), '', req.user.id);
   await audit(req, 'pedir_turno', `paciente=${req.paciente.id} medico=${m.id}`);
+  await notificar(req, { medico: m.id }, `Lazos Garrahan te pidió un turno (${b.tipo}) para ${nomPac(req.paciente)}`, req.paciente.id, '#/turnos', 'turno');
   res.json({ ok: true, id: r.rows[0].id, medico: { nombre: m.nombre, apellido: m.apellido, wa: m.wa } });
 });
 app.get('/api/turnos', async (req, res) => {
@@ -566,6 +592,12 @@ app.put('/api/turnos/:id', async (req, res) => {
     await run(`UPDATE turnos SET estado=?, gestionado_por=?, actualizado=${NOW} WHERE id=?`, estado, req.user.id, t.id);
   }
   await audit(req, 'turno_' + estado.toLowerCase(), 'id=' + t.id);
+  {
+    const p = await one('SELECT id,nombre,apellido FROM patients WHERE id=?', t.patient_id);
+    const accion = estado === 'Confirmado' ? `confirmó el turno de ${nomPac(p)}: ${fmtF(b.fecha_turno)} a las ${b.hora} en ${txt(b.lugar, 300)}`
+      : estado === 'Realizado' ? `marcó como realizado el turno de ${nomPac(p)}` : estado === 'Cancelado' ? `canceló el turno de ${nomPac(p)}` : `actualizó el turno de ${nomPac(p)}`;
+    await notificar(req, req.esGarrahan ? { medico: t.medico_id } : { lazos: true }, `${quien(req)} ${accion}`, p.id, req.esGarrahan ? '#/turnos' : `#/paciente/${p.id}/turnos`, 'turno');
+  }
   res.json({ ok: true });
 });
 
@@ -584,6 +616,7 @@ app.post('/api/pacientes/:pid/especialidades', cargarPaciente, async (req, res) 
   for (const e of esp)
     await run('INSERT INTO especialidades (patient_id,especialidad,nota,solicitado_por) VALUES (?,?,?,?)', req.paciente.id, e, txt(req.body.nota, 1000), req.user.id);
   await audit(req, 'pedir_especialidades', `paciente=${req.paciente.id} ${esp.join(', ')}`);
+  await notificar(req, { provincia: req.paciente.provincia }, `Lazos Garrahan pidió especialidades para ${nomPac(req.paciente)}: ${esp.join(', ')}`, req.paciente.id, `#/paciente/${req.paciente.id}/especialidades`, 'especialidad');
   res.json({ ok: true });
 });
 app.put('/api/especialidades/:id', async (req, res, next) => {
@@ -601,6 +634,8 @@ app.put('/api/especialidades/:id', async (req, res, next) => {
     else
       await run(`UPDATE especialidades SET estado=?, respondido_por=?, actualizado=${NOW} WHERE id=?`, b.estado, req.user.id, x.id);
     await audit(req, 'especialidad_' + b.estado.toLowerCase().replace(' ', '_'), `id=${x.id} ${x.especialidad}`);
+    const resp = b.estado === 'Disponible' ? `hay en la provincia${b.fecha_turno ? ' (turno ' + fmtF(b.fecha_turno) + ')' : ''}` : b.estado === 'No disponible' ? 'no hay en la provincia' : b.estado === 'Realizado' ? 'realizado' : 'cancelado';
+    await notificar(req, req.esGarrahan ? { provincia: req.paciente.provincia } : { lazos: true }, `${quien(req)} — ${x.especialidad} de ${nomPac(req.paciente)}: ${resp}`, req.paciente.id, `#/paciente/${req.paciente.id}/especialidades`, 'especialidad');
     res.json({ ok: true });
   });
 });
@@ -622,6 +657,8 @@ app.post('/api/pacientes/:pid/documentos', express.raw({ type: 'application/pdf'
   // los pedidos de resumen pendientes de este paciente quedan como enviados
   await run(`UPDATE resumenes SET estado='Enviado', atendido=${NOW}, documento_id=? WHERE patient_id=? AND estado='Pendiente'`, r.rows[0].id, req.paciente.id);
   await audit(req, 'subir_documento', `paciente=${req.paciente.id} ${nombre}`);
+  await notificar(req, { provincia: req.paciente.provincia }, esControl ? `Lazos Garrahan subió el control Garrahan del ${fmtF(fecha)} de ${nomPac(req.paciente)} (PDF)` : `Lazos Garrahan subió un documento de ${nomPac(req.paciente)}: ${nombre}`,
+    req.paciente.id, `#/paciente/${req.paciente.id}/${esControl ? 'controles' : 'documentos'}`, 'documento');
   res.json({ ok: true, id: r.rows[0].id });
 });
 // Pedido de resumen del último control (lo hace el médico referente; le aparece a Lazos como alerta)
@@ -629,6 +666,7 @@ app.post('/api/pacientes/:pid/resumen', cargarPaciente, async (req, res) => {
   if (await one("SELECT 1 x FROM resumenes WHERE patient_id=? AND estado='Pendiente'", req.paciente.id)) return res.json({ ok: true, nuevo: false });
   await run('INSERT INTO resumenes (patient_id,solicitado_por) VALUES (?,?)', req.paciente.id, req.user.id);
   await audit(req, 'pedir_resumen', 'paciente=' + req.paciente.id);
+  await notificar(req, { lazos: true }, `${quien(req)} pidió el resumen del último control de ${nomPac(req.paciente)}`, req.paciente.id, '#/resumenes', 'resumen');
   res.json({ ok: true, nuevo: true });
 });
 app.get('/api/resumenes', soloAdmin, async (req, res) => {
@@ -636,6 +674,16 @@ app.get('/api/resumenes', soloAdmin, async (req, res) => {
   res.json(await all(`SELECT r.*, p.nombre, p.apellido, p.dni, u.nombre || ' ' || u.apellido medico_nombre, u.centro provincia
     FROM resumenes r JOIN patients p ON p.id=r.patient_id LEFT JOIN users u ON u.id=r.solicitado_por
     WHERE (?='' OR r.estado=?) ORDER BY COALESCE(r.atendido, r.creado) DESC LIMIT 300`, est, est));
+});
+// Notificaciones de cada usuario
+app.get('/api/notificaciones', async (req, res) => {
+  const solo = req.query.noleidas === '1';
+  res.json(await all(`SELECT id,texto,patient_id,link,tipo,leida,creado FROM notificaciones WHERE para=? AND (?::int=0 OR leida=0) ORDER BY id DESC LIMIT 200`, req.user.id, solo ? 1 : 0));
+});
+app.post('/api/notificaciones/leer', async (req, res) => {
+  if (req.body.id) await run('UPDATE notificaciones SET leida=1 WHERE id=? AND para=?', Number(req.body.id) || 0, req.user.id);
+  else await run('UPDATE notificaciones SET leida=1 WHERE para=?', req.user.id);
+  res.json({ ok: true });
 });
 async function cargarDocumento(req, res, next) {
   const d = await one('SELECT id,patient_id,nombre FROM documentos WHERE id=?', Number(req.params.id) || 0);

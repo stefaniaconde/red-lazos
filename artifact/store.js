@@ -115,6 +115,19 @@ const STORE = (() => {
       fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
     return true;
   }
+  // Notificaciones: lo que hace una parte le llega a la otra. para = {lazos} | {medico: id} | {provincia}
+  async function notificar(para, texto, pid, link, tipo) {
+    try {
+      let ids = [];
+      if (para.lazos && yo) ids.push(yo.id);
+      if (para.medico) ids.push('medico-' + para.medico);
+      if (para.provincia) ids = ids.concat((await lista('medicos')).filter(x => x.provincia === para.provincia).map(x => 'medico-' + x.id));
+      for (const id of [...new Set(ids)].filter(i => i && i !== me.id))
+        await nuevo('notificaciones', { para: id, texto, patient_id: pid || null, link: link || '', tipo: tipo || '', leida: false, creado: ahora() });
+    } catch (e) { /* la acción ya se hizo; la notificación no la frena */ }
+  }
+  const nomPac = p => `${p.apellido}, ${p.nombre}`;
+  const fmtF = f => f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4) : '';
   async function getP(pid) {
     const p = await leer('pacientes', pid); if (!p) err(404, 'Paciente no encontrado');
     if (me.rol === 'provincial' && p.provincia !== me.centro && !(await deUno('turnos', 'patient_id', p.id)).some(t => t.medico_id === me.medico_id))
@@ -161,6 +174,7 @@ const STORE = (() => {
       if (prov) b.provincia = me.centro;
       const p = validarPaciente(b); await dniLibre(p.dni);
       const id = await nuevo('pacientes', Object.assign(p, { creado_por: me.id, creado: ahora() }));
+      if (prov) await notificar({ lazos: true }, `${me.nombre} cargó un paciente nuevo: ${nomPac(p)} (${p.provincia})`, id, '#/paciente/' + id, 'paciente');
       return { ok: true, id, vacunatorio: await pedirVacunatorio(id, p.vacunas) };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)$/))) {
@@ -169,6 +183,7 @@ const STORE = (() => {
         if (prov) b.provincia = p.provincia;
         const n = validarPaciente(b); await dniLibre(n.dni, p.id);
         await guardar('pacientes', p.id, Object.assign({}, p, n, { actualizado: ahora() }));
+        await notificar(prov ? { lazos: true } : { provincia: n.provincia }, `${me.nombre} actualizó los datos de ${nomPac(n)}`, p.id, '#/paciente/' + p.id, 'paciente');
         return { ok: true, vacunatorio: await pedirVacunatorio(p.id, n.vacunas) };
       }
       const [controles, intercurrencias, turnos, medicos, especialidades, documentos, resumenes] = await Promise.all([deUno('controles', 'patient_id', p.id), deUno('intercurrencias', 'patient_id', p.id), deUno('turnos', 'patient_id', p.id), lista('medicos'), deUno('especialidades', 'patient_id', p.id), deUno('documentos', 'patient_id', p.id), deUno('resumenes', 'patient_id', p.id)]);
@@ -193,6 +208,7 @@ const STORE = (() => {
       if (!esp.length) err(400, 'Elegí al menos una especialidad');
       for (const e of esp) await nuevo('especialidades', { patient_id: p.id, especialidad: e, nota: txt(b.nota, 1000), estado: 'Pendiente',
         fecha_turno: null, respuesta: '', solicitado_por: me.id, creado: ahora() });
+      await notificar({ provincia: p.provincia }, `Lazos Garrahan pidió especialidades para ${nomPac(p)}: ${esp.join(', ')}`, p.id, `#/paciente/${p.id}/especialidades`, 'especialidad');
       return { ok: true };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/resumen$/))) {
@@ -200,6 +216,7 @@ const STORE = (() => {
       const ya = (await deUno('resumenes', 'patient_id', p.id)).find(r => r.estado === 'Pendiente');
       if (ya) return { ok: true, nuevo: false };
       await nuevo('resumenes', { patient_id: p.id, estado: 'Pendiente', solicitado_por: me.id, medico_nombre: me.nombre, provincia: prov ? me.centro : '', creado: ahora(), atendido: null });
+      await notificar({ lazos: true }, `${me.nombre} pidió el resumen del último control de ${nomPac(p)}`, p.id, '#/resumenes', 'resumen');
       return { ok: true, nuevo: true };
     }
     if (path === '/resumenes') {
@@ -221,13 +238,15 @@ const STORE = (() => {
     }
     if ((m = path.match(/^\/especialidades\/([\w-]+)$/))) {
       const x = await leer('especialidades', m[1]); if (!x) err(404, 'Pedido no encontrado');
-      await getP(x.patient_id);
+      const pe = await getP(x.patient_id);
       if (!['Disponible', 'No disponible', 'Realizado', 'Cancelado'].includes(b.estado)) err(400, 'Estado inválido');
       if (b.estado === 'Cancelado' && prov) err(403, 'Solo Lazos Garrahan cancela pedidos');
       if (b.fecha_turno && !fechaOk(b.fecha_turno)) err(400, 'Fecha inválida');
       Object.assign(x, { estado: b.estado, respondido_por: me.id, actualizado: ahora() });
       if (b.estado === 'Disponible') Object.assign(x, { fecha_turno: b.fecha_turno || null, respuesta: txt(b.respuesta, 1000) });
       await guardar('especialidades', x.id, x);
+      const resp = b.estado === 'Disponible' ? `hay en la provincia${b.fecha_turno ? ' (turno ' + fmtF(b.fecha_turno) + ')' : ''}` : b.estado === 'No disponible' ? 'no hay en la provincia' : b.estado === 'Realizado' ? 'realizado' : 'cancelado';
+      await notificar(prov ? { lazos: true } : { provincia: pe.provincia }, `${me.nombre} — ${x.especialidad} de ${nomPac(pe)}: ${resp}`, pe.id, `#/paciente/${pe.id}/especialidades`, 'especialidad');
       return { ok: true };
     }
     if (prov) { b.origen = 'Provincia'; b.centro = me.centro; }
@@ -235,15 +254,22 @@ const STORE = (() => {
       if (!prov) err(403, 'Los controles los cargan los médicos referentes');
       const p = await getP(m[1]); const c = leerControl(b);
       await nuevo('controles', Object.assign(c, { patient_id: p.id, cargado_por: me.id, creado: ahora() }));
+      await notificar({ lazos: true }, `${me.nombre} cargó un control de ${nomPac(p)} (${fmtF(c.fecha)})`, p.id, `#/paciente/${p.id}/controles`, 'control');
       return { ok: true };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/controles\/([\w-]+)$/))) {
       const p = await getP(m[1]); const c = await leer('controles', m[2]);
       if (!c || c.patient_id !== p.id) err(404, 'Control no encontrado');
       if (prov && c.cargado_por !== me.id) err(403, 'Solo quien cargó el control puede modificarlo');
-      if (method === 'DELETE') { await borrar('controles', c.id); return { ok: true }; }
+      const paraOtro = prov ? { lazos: true } : (String(c.cargado_por || '').startsWith('medico-') ? { medico: c.cargado_por.slice(7) } : {});
+      if (method === 'DELETE') {
+        await borrar('controles', c.id);
+        await notificar(paraOtro, `${me.nombre} eliminó el control del ${fmtF(c.fecha)} de ${nomPac(p)}`, p.id, `#/paciente/${p.id}/controles`, 'control');
+        return { ok: true };
+      }
       const n = leerControl(b);
       await guardar('controles', c.id, Object.assign(n, { patient_id: p.id, cargado_por: c.cargado_por, creado: c.creado, actualizado: ahora() }));
+      await notificar(paraOtro, `${me.nombre} modificó el control del ${fmtF(n.fecha)} de ${nomPac(p)}`, p.id, `#/paciente/${p.id}/controles`, 'control');
       return { ok: true };
     }
     if ((m = path.match(/^\/pacientes\/([\w-]+)\/intercurrencias$/))) {
@@ -287,6 +313,7 @@ const STORE = (() => {
       const id = await nuevo('turnos', { patient_id: p.id, provincia: b.provincia, medico_id: medico.id, tipo: b.tipo, pedido: txt(b.pedido, 2000),
         observaciones: txt(b.observaciones, 2000), fecha_aprox: txt(b.fecha_aprox, 80), estado: 'Solicitado', fecha_turno: null, hora: null, lugar: null, indicaciones: null,
         solicitado_por: me.id, creado: ahora() });
+      await notificar({ medico: medico.id }, `Lazos Garrahan te pidió un turno (${b.tipo}) para ${nomPac(p)}`, p.id, '#/turnos', 'turno');
       return { ok: true, id, medico: { nombre: medico.nombre, apellido: medico.apellido, wa: medico.wa } };
     }
     if (path === '/turnos') {
@@ -311,6 +338,19 @@ const STORE = (() => {
       }
       t.estado = b.estado; t.actualizado = ahora();
       await guardar('turnos', t.id, t);
+      const pt = await leer('pacientes', t.patient_id) || { nombre: '', apellido: '' };
+      const accion = b.estado === 'Confirmado' ? `confirmó el turno de ${nomPac(pt)}: ${fmtF(t.fecha_turno)} a las ${t.hora} en ${t.lugar}`
+        : b.estado === 'Realizado' ? `marcó como realizado el turno de ${nomPac(pt)}` : b.estado === 'Cancelado' ? `canceló el turno de ${nomPac(pt)}` : `actualizó el turno de ${nomPac(pt)}`;
+      await notificar(prov ? { lazos: true } : { medico: t.medico_id }, `${me.nombre} ${accion}`, t.patient_id, prov ? `#/paciente/${t.patient_id}/turnos` : '#/turnos', 'turno');
+      return { ok: true };
+    }
+    if (path === '/notificaciones') {
+      const solo = q.get('noleidas') === '1';
+      return (await deUno('notificaciones', 'para', me.id)).filter(n => !solo || !n.leida).sort((a, b) => (b.creado || '').localeCompare(a.creado || '')).slice(0, 200);
+    }
+    if (path === '/notificaciones/leer') {
+      const mias = await deUno('notificaciones', 'para', me.id);
+      for (const n of mias.filter(n => !n.leida && (!b.id || n.id === b.id))) await guardar('notificaciones', n.id, Object.assign(n, { leida: true }));
       return { ok: true };
     }
     if (path === '/medicos' && method === 'GET') {
@@ -336,7 +376,7 @@ const STORE = (() => {
     if (extra.tipo === 'control' && !fechaOk(extra.fecha)) err(400, 'Indicá la fecha del control');
     await iniciar();
     if (me.rol !== 'admin') err(403, 'Solo Lazos Garrahan sube documentos');
-    await getP(pid);
+    const pac = await getP(pid);
     const as = await claude.use('assets');
     if (!as) err(503, 'No se pueden subir archivos en esta vista.');
     let a;
@@ -350,6 +390,9 @@ const STORE = (() => {
     // los pedidos de resumen pendientes de este paciente quedan como enviados
     for (const r of (await deUno('resumenes', 'patient_id', pid)).filter(r => r.estado === 'Pendiente'))
       await guardar('resumenes', r.id, Object.assign(r, { estado: 'Enviado', atendido: ahora(), documento_id: docId }));
+    const nomArch = txt(archivo.name, 200) || 'documento.pdf';
+    await notificar({ provincia: pac.provincia }, extra.tipo === 'control' ? `Lazos Garrahan subió el control Garrahan del ${fmtF(extra.fecha)} de ${nomPac(pac)} (PDF)` : `Lazos Garrahan subió un documento de ${nomPac(pac)}: ${nomArch}`,
+      pid, `#/paciente/${pid}/${extra.tipo === 'control' ? 'controles' : 'documentos'}`, 'documento');
     return { ok: true };
   }
   return { handle, subirDocumento };

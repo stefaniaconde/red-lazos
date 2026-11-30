@@ -93,6 +93,7 @@ function renderNav() {
   const h = location.hash;
   const link = (href, txt) => `<a href="${href}" class="${h.startsWith(href) ? 'activo' : ''}">${txt}</a>`;
   $('#nav').innerHTML = link('#/pacientes', 'Pacientes') + link('#/turnos', 'Turnos') +
+    `<a href="#/notificaciones" id="nav-not" class="${h.startsWith('#/notificaciones') ? 'activo' : ''}">Notificaciones<span id="nav-not-n" class="notif hidden"></span></a>` +
     (ME.esGarrahan ? `<a href="#/resumenes" id="nav-res" class="${h.startsWith('#/resumenes') ? 'activo' : ''}">Subir resumen<span id="nav-res-n" class="notif hidden"></span></a>` + link('#/medicos', 'Médicos') : '') +
     (ME.rol === 'admin' && !ME.sinCuenta ? link('#/usuarios', 'Usuarios') + link('#/auditoria', 'Auditoría') : '') +
     (ME.sinCuenta ? '' : link('#/perfil', 'Mi perfil') + `<button id="salir">Salir</button>`) +
@@ -120,7 +121,19 @@ function renderNav() {
 }
 
 // Aviso en "Subir resumen": rojo y con la cantidad de pedidos pendientes. Se actualiza al navegar y cada minuto.
+let NOTIF_ANT = null, NOTIF_DE = null;
+async function actualizarNotificaciones() {
+  if (!ME) return;
+  try {
+    const n = (await api('GET', '/notificaciones?noleidas=1')).length;
+    const a = $('#nav-not'), b = $('#nav-not-n');
+    if (a && b) { a.classList.toggle('con-pedidos', n > 0); b.classList.toggle('hidden', !n); b.textContent = n > 99 ? '99+' : n; a.title = n ? `${n} sin leer` : ''; }
+    if (NOTIF_DE !== ME.id) { NOTIF_DE = ME.id; NOTIF_ANT = n; }
+    else { if (n > NOTIF_ANT) toast(`Tenés ${n - NOTIF_ANT === 1 ? 'una notificación nueva' : (n - NOTIF_ANT) + ' notificaciones nuevas'}`); NOTIF_ANT = n; }
+  } catch (e) { /* sin conexión: se reintenta en el próximo ciclo */ }
+}
 async function actualizarAvisoResumenes() {
+  actualizarNotificaciones();
   if (!ME || !ME.esGarrahan) return;
   try {
     const n = (await api('GET', '/resumenes?estado=Pendiente')).length;
@@ -137,6 +150,7 @@ const rutas = [
   [/^#\/perfil$/, vistaPerfil],
   [/^#\/medicos$/, vistaMedicos],
   [/^#\/resumenes$/, vistaResumenes],
+  [/^#\/notificaciones$/, vistaNotificaciones],
   [/^#\/password$/, vistaPassword],
   [/^#\/pacientes$/, vistaPacientes],
   [/^#\/paciente\/nuevo$/, () => vistaFormPaciente(null)],
@@ -451,6 +465,25 @@ function modalCrecimiento(p, controles) {
       <div class="acciones mt"><a class="btn chico sec" target="_blank" rel="noopener" href="https://www.sap.org.ar">Sociedad Argentina de Pediatría</a>
       <a class="btn chico sec" target="_blank" rel="noopener" href="https://www.garrahan.gov.ar/PDFS/crecimiento_y_desarrollo/manuallmsgrowth.pdf">Calculadora LMS del Garrahan (instructivo)</a></div></div>
     <div class="acciones mt"><button class="btn" data-cerrar>Cerrar</button></div>`);
+}
+
+// ============================================================ Notificaciones
+const ICONO_NOTIF = { control: 'Control', turno: 'Turno', documento: 'PDF', resumen: 'Resumen', especialidad: 'Especialidad', paciente: 'Paciente' };
+async function vistaNotificaciones() {
+  const ns = await api('GET', '/notificaciones');
+  const sinLeer = ns.filter(n => !n.leida).length;
+  $('#app').innerHTML = `<div class="fila"><div><h1>Notificaciones</h1><div class="muted">${ME.esGarrahan ? 'Todo lo que envían y cargan los médicos de la red.' : 'Todo lo que te envía y carga Lazos Garrahan.'}</div></div>
+    ${sinLeer ? '<button class="btn sec" id="not-todas">Marcar todas como leídas</button>' : ''}</div>
+    ${ns.length ? `<div class="notif-lista mt">${ns.map(n => `<button class="notif-item ${n.leida ? '' : 'nueva'}" data-not="${esc(n.id)}" data-link="${esc(n.link || '')}">
+        <span class="notif-tipo t-${esc(n.tipo || 'otro')}">${esc(ICONO_NOTIF[n.tipo] || 'Aviso')}</span>
+        <span class="notif-txt">${esc(n.texto)}<small>${fmt(n.creado)}</small></span>${n.leida ? '' : '<span class="notif-punto" aria-label="sin leer"></span>'}</button>`).join('')}</div>`
+      : '<div class="card muted mt">Todavía no hay notificaciones.</div>'}`;
+  document.querySelectorAll('[data-not]').forEach(b => b.onclick = async () => {
+    try { await api('POST', '/notificaciones/leer', { id: b.dataset.not }); } catch (e) { /* igual se abre */ }
+    if (b.dataset.link) location.hash = b.dataset.link; else vistaNotificaciones();
+    actualizarNotificaciones();
+  });
+  if ($('#not-todas')) $('#not-todas').onclick = async () => { await api('POST', '/notificaciones/leer', {}); await vistaNotificaciones(); actualizarNotificaciones(); };
 }
 
 // ============================================================ Subir resumen (pedidos de los médicos)
