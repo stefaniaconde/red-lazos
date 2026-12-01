@@ -1200,7 +1200,14 @@ async function vistaPaciente(id, tab) {
   const panel = $('#panel'), recargar = t => vistaPaciente(id, t || tab);
   if (tab === 'linea') panelLinea(panel, p, { controles, turnos, documentos, resumenes }, recargar);
   if (tab === 'laboratorio') panelLaboratorio(panel, controles);
-  if (tab === 'turnos') { panel.innerHTML = tablaTurnos(turnos, false); enlazarTurnos(panel, () => recargar('turnos'), turnos, p); }
+  if (tab === 'turnos') {
+    const proximos = turnos.filter(t => t.estado === 'Solicitado' || (t.estado === 'Confirmado' && t.fecha_turno >= hoy()))
+      .sort((a, b) => (a.estado === 'Solicitado' ? '0' : '1' + a.fecha_turno + a.hora).localeCompare(b.estado === 'Solicitado' ? '0' : '1' + b.fecha_turno + b.hora));
+    const anteriores = turnos.filter(t => !proximos.includes(t));
+    panel.innerHTML = `<h3>Próximos</h3>${proximos.length ? tablaTurnos(proximos, false) : '<div class="card muted">No hay turnos pendientes.</div>'}
+      ${anteriores.length ? `<h3 class="mt">Anteriores</h3>${tablaTurnos(anteriores, false)}` : ''}`;
+    enlazarTurnos(panel, () => recargar('turnos'), turnos, p);
+  }
   if (tab === 'documentos') panelDocumentos(panel, p, documentos, () => recargar('documentos'));
   if (AVISO) {
     const c = AVISO; AVISO = null;
@@ -1211,13 +1218,8 @@ async function vistaPaciente(id, tab) {
 
 // Línea de tiempo: todo lo que pasó con el paciente, de lo más reciente a lo más antiguo
 function panelLinea(panel, p, { controles, turnos, documentos, resumenes }, recargar) {
-  const ev = [];
-  const fechaDe = f => String(f || '').slice(0, 10);
-  controles.forEach(c => ev.push({ f: c.fecha, o: c.creado || '', k: 'control', c }));
-  const conControl = new Set(controles.filter(c => c.documento_id != null).map(c => String(c.documento_id)));
-  documentos.filter(d => !conControl.has(String(d.id))).forEach(d => ev.push({ f: fechaDe(d.creado), o: d.creado || '', k: 'doc', d }));
-  turnos.forEach(t => ev.push({ f: t.fecha_turno || fechaDe(t.creado), o: t.creado || '', k: 'turno', t }));
-  resumenes.forEach(r => { ev.push({ f: fechaDe(r.creado), o: r.creado || '', k: 'resumen', r }); if (r.atendido) ev.push({ f: fechaDe(r.atendido), o: r.atendido, k: 'resumen-ok', r }); });
+  // Solo los controles realizados en la provincia
+  const ev = controles.filter(c => c.origen === 'Provincia' && !c.pdf_url).map(c => ({ f: c.fecha, o: c.creado || '', k: 'control', c }));
   ev.sort((a, b) => (b.f + b.o).localeCompare(a.f + a.o));
   const filtros = [['todo', 'Todo'], ['control', 'Controles'], ['turno', 'Turnos'], ['doc', 'Documentos y resúmenes']];
   const grupo = e => e.k === 'control' ? 'control' : e.k === 'turno' ? 'turno' : 'doc';
@@ -1250,10 +1252,10 @@ function panelLinea(panel, p, { controles, turnos, documentos, resumenes }, reca
       if (m !== mes) { mes = m; const [a, mm] = m.split('-'); html += `<h3 class="tl-mes">${mm ? MESES[+mm - 1] + ' ' + a : 'Sin fecha'}</h3>`; }
       html += `<div class="tl-ev tl-${grupo(e)}">${tarjeta(e)}</div>`;
     }
-    $('#tl-cuerpo').innerHTML = html || '<div class="card muted">Todavía no hay nada para mostrar.</div>';
+    $('#tl-cuerpo').innerHTML = html || '<div class="card muted">Todavía no hay controles realizados en la provincia.</div>';
     enlazar();
   };
-  panel.innerHTML = `<div class="chips tl-filtros">${filtros.map(([k, t], i) => `<label class="chip"><input type="radio" name="tl-f" value="${k}" ${i ? '' : 'checked'}> ${t}</label>`).join('')}</div>
+  panel.innerHTML = `<p class="muted">Controles realizados en la provincia, del más reciente al más antiguo. Los controles Garrahan en PDF están en “Laboratorio y eco” y en “Documentos”.</p>
     <div class="linea" id="tl-cuerpo"></div>`;
   const enlazar = () => {
     panel.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => { R.replace('#/paciente/' + p.id + '/turnos'); recargar('turnos'); });
@@ -1267,7 +1269,6 @@ function panelLinea(panel, p, { controles, turnos, documentos, resumenes }, reca
       try { await api('DELETE', `/pacientes/${p.id}/controles/${b.dataset.del}`); toast('Control eliminado'); recargar('linea'); } catch (e) { alert(e.message); }
     });
   };
-  panel.querySelectorAll('[name=tl-f]').forEach(r => r.onchange = () => pintar(r.value));
   pintar('todo');
 }
 
