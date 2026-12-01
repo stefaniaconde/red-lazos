@@ -310,18 +310,20 @@ nav a.con-pedidos:hover, nav a.con-pedidos.activo { background: #8f1d17; }
 .flecha.sube { color: var(--rojo); }
 .flecha.baja { color: var(--azul); }
 
-/* ---------- Menú: abajo en el celular ---------- */
+/* ---------- Menú en el celular: fila de botones debajo del título (siempre visible) ---------- */
 .l-corto { display: none; }
 @media (max-width: 700px) {
-  body { padding-bottom: 4.4rem; }
-  nav#nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; background: var(--marino); padding: .35rem .3rem calc(.35rem + env(safe-area-inset-bottom));
-    flex-wrap: nowrap; overflow-x: auto; gap: .15rem; box-shadow: 0 -2px 10px rgba(0,0,0,.2); }
-  nav#nav a, nav#nav button { flex: 1 0 auto; min-width: 4.4rem; text-align: center; font-size: .8rem; padding: .55rem .4rem; position: relative; }
+  .topbar { padding: .55rem .7rem .6rem; gap: .45rem; }
+  nav#nav { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); gap: .35rem; }
+  nav#nav a, nav#nav button { text-align: center; font-size: .82rem; padding: .55rem .25rem; position: relative;
+    background: rgba(255,255,255,.1); border-radius: 8px; }
+  nav#nav a.activo { background: rgba(255,255,255,.28); font-weight: 600; }
+  nav#nav a.con-pedidos { background: var(--rojo); }
   nav#nav .l-largo { display: none; }
   nav#nav .l-corto { display: inline; }
-  nav#nav .notif { position: absolute; top: .1rem; right: .25rem; margin: 0; min-width: 1.1rem; height: 1.1rem; line-height: 1.1rem; font-size: .68rem; }
+  nav#nav .notif { position: absolute; top: -.35rem; right: -.2rem; margin: 0; min-width: 1.15rem; height: 1.15rem; line-height: 1.15rem; font-size: .68rem;
+    box-shadow: 0 0 0 2px var(--marino); }
   nav#nav .usuario { display: none; }
-  .toast { bottom: 5rem; }
 }
 
 #b-print { display: none; }
