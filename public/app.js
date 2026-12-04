@@ -264,8 +264,7 @@ async function vistaInicio() {
     tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`))
   ];
   const post = ps.filter(p => !esPre(p)).length;
-  $('#app').innerHTML = `<div class="lema-inicio">Programa Lazos · <i>“Un trasplante a tiempo y para toda la vida”</i></div>
-    <div class="fila"><div><h1>Hola, ${esc(ME.nombre)}</h1>
+  $('#app').innerHTML = `<div class="fila"><div><h1>Hola, ${esc(ME.nombre)}</h1>
       <div class="muted">${ps.length} pacientes${ME.esGarrahan ? ' en la red' : ' en ' + esc(ME.centro)} · ${post} post-trasplante · ${ps.length - post} pre-trasplante</div></div>
       <div class="acciones"><a class="btn sec" href="#/pacientes">Ver pacientes</a><a class="btn" href="#/paciente/nuevo">+ Cargar paciente</a></div></div>
     <div class="ini-grid mt">${tarjetas.join('')}</div>`;
