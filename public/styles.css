@@ -318,3 +318,6 @@ nav a.con-pedidos:hover, nav a.con-pedidos.activo { background: #8f1d17; }
     box-shadow: 0 0 0 2px var(--marino); }
   nav#nav .usuario { display: none; }
 }
+.portada-cab .lema { font-style: italic; color: #fff; font-size: 1.12rem; margin: .1rem 0 .45rem; }
+.lema-inicio { background: var(--marino); color: #fff; border-radius: 10px; padding: .55rem 1rem; margin-bottom: 1rem; font-size: .98rem; }
+.lema-inicio i { color: #dbe6f3; }

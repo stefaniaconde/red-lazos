@@ -188,7 +188,7 @@ router();
 function vistaLogin() {
   ME = null; renderNav(); document.body.classList.add('portada');
   $('#app').innerHTML = `
-  <div class="portada-cab"><div class="logo-portada"><img src="logo-munecos.png" alt="Hospital Garrahan"></div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div>
+  <div class="portada-cab"><div class="logo-portada"><img src="logo-munecos.png" alt="Hospital Garrahan"></div><h1>Lazos - Trasplante hepático</h1><p class="lema">“Un trasplante a tiempo y para toda la vida”</p><p>Hospital Juan P. Garrahan</p></div>
   <div class="login"><div class="card">
     <form id="f">
       <div class="campo"><label>Email</label><input name="email" type="email" autocomplete="username" required autofocus></div>
@@ -264,7 +264,8 @@ async function vistaInicio() {
     tarjeta('Sin control hace más de 6 meses', sin6, 'gris', p => filaPac(p, `último control: ${p.ultimo_control ? fmt(p.ultimo_control) : 'nunca'}`))
   ];
   const post = ps.filter(p => !esPre(p)).length;
-  $('#app').innerHTML = `<div class="fila"><div><h1>Hola, ${esc(ME.nombre)}</h1>
+  $('#app').innerHTML = `<div class="lema-inicio">Programa Lazos · <i>“Un trasplante a tiempo y para toda la vida”</i></div>
+    <div class="fila"><div><h1>Hola, ${esc(ME.nombre)}</h1>
       <div class="muted">${ps.length} pacientes${ME.esGarrahan ? ' en la red' : ' en ' + esc(ME.centro)} · ${post} post-trasplante · ${ps.length - post} pre-trasplante</div></div>
       <div class="acciones"><a class="btn sec" href="#/pacientes">Ver pacientes</a><a class="btn" href="#/paciente/nuevo">+ Cargar paciente</a></div></div>
     <div class="ini-grid mt">${tarjetas.join('')}</div>`;
@@ -1336,7 +1337,7 @@ async function vistaMedicos() {
 // ============================================================ Registro y perfil
 function vistaRegistro() {
   ME = null; renderNav(); document.body.classList.add('portada');
-  $('#app').innerHTML = `<div class="portada-cab"><div class="logo-portada"><img src="logo-munecos.png" alt="Hospital Garrahan"></div><h1>Lazos - Trasplante hepático</h1><p>Hospital Juan P. Garrahan</p></div><div class="login registro"><div class="card">
+  $('#app').innerHTML = `<div class="portada-cab"><div class="logo-portada"><img src="logo-munecos.png" alt="Hospital Garrahan"></div><h1>Lazos - Trasplante hepático</h1><p class="lema">“Un trasplante a tiempo y para toda la vida”</p><p>Hospital Juan P. Garrahan</p></div><div class="login registro"><div class="card">
     <h2>Registrarme</h2>
     <p class="muted">Completá tu perfil. Lazos Garrahan revisa cada registro y te habilita para usar la app.</p>
     <form id="f">${camposPerfil({}, true)}
